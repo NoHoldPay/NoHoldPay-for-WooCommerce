@@ -3,7 +3,7 @@
  * Plugin Name: NoHoldPay - Non-custodial crypto payments
  * Plugin URI:  https://docs.noholdpay.com
  * Description: Accept Bitcoin, Ethereum, USDC, USDT and other cryptocurrencies with NoHoldPay, a non-custodial crypto payment processor. Funds settle directly to your own wallet. Optionally group coins (for example Stablecoins) so each group appears as its own payment method.
- * Version:     1.1.0
+ * Version:     1.1.1
  * Author:      NoHoldPay
  * Author URI:  https://noholdpay.com
  * License:     GPL-2.0-or-later
@@ -24,21 +24,21 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-define('NHP_VERSION', '1.1.0');
-define('NHP_PLUGIN_FILE', __FILE__);
-define('NHP_PLUGIN_DIR', plugin_dir_path(__FILE__));
-define('NHP_PLUGIN_URL', plugin_dir_url(__FILE__));
+define('NOHOLDPAY_VERSION', '1.1.1');
+define('NOHOLDPAY_PLUGIN_FILE', __FILE__);
+define('NOHOLDPAY_PLUGIN_DIR', plugin_dir_path(__FILE__));
+define('NOHOLDPAY_PLUGIN_URL', plugin_dir_url(__FILE__));
 
 // The base gateway id. Its settings hold the shared configuration (API key,
 // webhook secret, coin groups, ...); the per-group gateways read the same set.
-define('NHP_GATEWAY_ID', 'noholdpay');
+define('NOHOLDPAY_GATEWAY_ID', 'noholdpay');
 
 // Bundled official NoHoldPay branding (wordmark for the settings header, square
 // mark for the checkout method icon). Documentation entry points shown on the
 // settings screen.
-define('NHP_LOGO_URL', NHP_PLUGIN_URL . 'assets/images/noholdpay-logo.svg');
-define('NHP_MARK_URL', NHP_PLUGIN_URL . 'assets/images/noholdpay-mark.svg');
-define('NHP_DOCS_URL', 'https://docs.noholdpay.com');
+define('NOHOLDPAY_LOGO_URL', NOHOLDPAY_PLUGIN_URL . 'assets/images/noholdpay-logo.svg');
+define('NOHOLDPAY_MARK_URL', NOHOLDPAY_PLUGIN_URL . 'assets/images/noholdpay-mark.svg');
+define('NOHOLDPAY_DOCS_URL', 'https://docs.noholdpay.com');
 
 /**
  * Declare High-Performance Order Storage (HPOS) + Cart/Checkout Blocks
@@ -46,8 +46,8 @@ define('NHP_DOCS_URL', 'https://docs.noholdpay.com');
  */
 add_action('before_woocommerce_init', function () {
 	if (class_exists('\\Automattic\\WooCommerce\\Utilities\\FeaturesUtil')) {
-		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables', NHP_PLUGIN_FILE, true);
-		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('cart_checkout_blocks', NHP_PLUGIN_FILE, true);
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables', NOHOLDPAY_PLUGIN_FILE, true);
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('cart_checkout_blocks', NOHOLDPAY_PLUGIN_FILE, true);
 	}
 });
 
@@ -62,14 +62,17 @@ add_action('plugins_loaded', function () {
 		return;
 	}
 
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-api.php';
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-groups.php';
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-icons.php';
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-webhook.php';
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-admin.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-api.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-groups.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-icons.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-webhook.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-admin.php';
 
-	NHP_Admin::init();
-	NHP_Webhook::init();
+	NoHoldPay_Admin::init();
+	NoHoldPay_Webhook::init();
+	// Create the de-duplication table after an in-place update that skipped the
+	// activation hook. No-op once the stored schema version matches.
+	NoHoldPay_Webhook::maybe_install();
 });
 
 /**
@@ -86,14 +89,14 @@ add_filter('woocommerce_payment_gateways', function ($gateways) {
 		return $gateways;
 	}
 
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-api.php';
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-groups.php';
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-gateway.php';
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-group-gateway.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-api.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-groups.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-gateway.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-group-gateway.php';
 
 	// The base gateway carries all the settings (and appears as "any coin").
-	$base = new NHP_Gateway();
-	$groups = NHP_Groups::load();
+	$base = new NoHoldPay_Gateway();
+	$groups = NoHoldPay_Groups::load();
 
 	if (!$groups) {
 		// No groups configured: just the single NoHoldPay method.
@@ -103,7 +106,7 @@ add_filter('woocommerce_payment_gateways', function ($gateways) {
 
 	// One selectable gateway per enabled group.
 	foreach ($groups as $group) {
-		$gateways[] = new NHP_Group_Gateway($group);
+		$gateways[] = new NoHoldPay_Group_Gateway($group);
 	}
 
 	// Optionally also offer the base "pay with any coin" method.
@@ -123,10 +126,10 @@ add_action('woocommerce_blocks_loaded', function () {
 		return;
 	}
 
-	require_once NHP_PLUGIN_DIR . 'includes/class-nhp-blocks.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-blocks.php';
 
 	add_action('woocommerce_blocks_payment_method_type_registration', function ($registry) {
-		NHP_Blocks_Support::register_all($registry);
+		NoHoldPay_Blocks_Support::register_all($registry);
 	});
 });
 
@@ -134,7 +137,7 @@ add_action('woocommerce_blocks_loaded', function () {
  * Settings link on the Plugins page.
  */
 add_filter('plugin_action_links_' . plugin_basename(__FILE__), function ($links) {
-	$url = admin_url('admin.php?page=wc-settings&tab=checkout&section=' . NHP_GATEWAY_ID);
+	$url = admin_url('admin.php?page=wc-settings&tab=checkout&section=' . NOHOLDPAY_GATEWAY_ID);
 	array_unshift($links, '<a href="' . esc_url($url) . '">' . esc_html__('Settings', 'noholdpay-non-custodial-crypto-payments') . '</a>');
 	return $links;
 });
@@ -143,16 +146,7 @@ add_filter('plugin_action_links_' . plugin_basename(__FILE__), function ($links)
  * Create the webhook de-duplication table on activation.
  */
 register_activation_hook(__FILE__, function () {
-	global $wpdb;
-	$table = $wpdb->prefix . 'nhp_webhook_delivery';
-	$charset_collate = $wpdb->get_charset_collate();
-
-	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-	dbDelta("CREATE TABLE $table (
-		delivery_id VARCHAR(191) NOT NULL,
-		event VARCHAR(64) NOT NULL DEFAULT '',
-		order_id BIGINT(20) NOT NULL DEFAULT 0,
-		date_added DATETIME NOT NULL,
-		PRIMARY KEY  (delivery_id)
-	) $charset_collate;");
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-webhook.php';
+	NoHoldPay_Webhook::install_table();
+	update_option('noholdpay_db_version', NOHOLDPAY_VERSION);
 });

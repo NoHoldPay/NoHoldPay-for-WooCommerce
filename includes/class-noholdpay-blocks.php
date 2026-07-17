@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
 
 use Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType;
 
-class NHP_Blocks_Support extends AbstractPaymentMethodType {
+class NoHoldPay_Blocks_Support extends AbstractPaymentMethodType {
 
 	/** @var string */
 	protected $name;
@@ -25,13 +25,13 @@ class NHP_Blocks_Support extends AbstractPaymentMethodType {
 	/** @var bool */
 	private static $script_registered = false;
 
-	public function __construct($name = NHP_GATEWAY_ID, $active = true) {
+	public function __construct($name = NOHOLDPAY_GATEWAY_ID, $active = true) {
 		$this->name   = $name;
 		$this->active = $active;
 	}
 
 	public function initialize() {
-		// Settings are read on demand via NHP_API; nothing to cache here.
+		// Settings are read on demand via NoHoldPay_API; nothing to cache here.
 	}
 
 	public function is_active() {
@@ -41,15 +41,15 @@ class NHP_Blocks_Support extends AbstractPaymentMethodType {
 		// Mirror the classic gateway's availability (minimum order total) so the
 		// block method is hidden below the minimum instead of dead-ending at the
 		// Store API.
-		if (!class_exists('NHP_Gateway') && class_exists('WC_Payment_Gateway')) {
-			require_once NHP_PLUGIN_DIR . 'includes/class-nhp-gateway.php';
+		if (!class_exists('NoHoldPay_Gateway') && class_exists('WC_Payment_Gateway')) {
+			require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-gateway.php';
 		}
-		return class_exists('NHP_Gateway') ? NHP_Gateway::availability_ok() : true;
+		return class_exists('NoHoldPay_Gateway') ? NoHoldPay_Gateway::availability_ok() : true;
 	}
 
 	public function get_payment_method_script_handles() {
 		self::register_script();
-		return array('nhp-blocks');
+		return array('noholdpay-blocks');
 	}
 
 	public function get_payment_method_data() {
@@ -62,10 +62,10 @@ class NHP_Blocks_Support extends AbstractPaymentMethodType {
 		}
 		self::$script_registered = true;
 		wp_register_script(
-			'nhp-blocks',
-			NHP_PLUGIN_URL . 'assets/js/nhp-blocks.js',
+			'noholdpay-blocks',
+			NOHOLDPAY_PLUGIN_URL . 'assets/js/noholdpay-blocks.js',
 			array('wc-blocks-registry', 'wp-element', 'wp-html-entities'),
-			NHP_VERSION,
+			NOHOLDPAY_VERSION,
 			true
 		);
 	}
@@ -87,26 +87,26 @@ class NHP_Blocks_Support extends AbstractPaymentMethodType {
 	 * @return void
 	 */
 	public static function register_all($registry) {
-		if (!class_exists('NHP_API')) {
-			require_once NHP_PLUGIN_DIR . 'includes/class-nhp-api.php';
+		if (!class_exists('NoHoldPay_API')) {
+			require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-api.php';
 		}
-		if (!class_exists('NHP_Groups')) {
-			require_once NHP_PLUGIN_DIR . 'includes/class-nhp-groups.php';
+		if (!class_exists('NoHoldPay_Groups')) {
+			require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-groups.php';
 		}
 
-		$active = (NHP_API::get_setting('enabled', 'no') === 'yes') && (NHP_API::get_api_key() !== '');
-		$title  = NHP_API::get_setting('title', __('Pay with crypto', 'noholdpay-non-custodial-crypto-payments'));
-		$desc   = NHP_API::get_setting('description', '');
-		$groups = NHP_Groups::load();
+		$active = (NoHoldPay_API::get_setting('enabled', 'no') === 'yes') && (NoHoldPay_API::get_api_key() !== '');
+		$title  = NoHoldPay_API::get_setting('title', __('Pay with crypto', 'noholdpay-non-custodial-crypto-payments'));
+		$desc   = NoHoldPay_API::get_setting('description', '');
+		$groups = NoHoldPay_Groups::load();
 
 		$methods = array();
 		if (!$groups) {
-			$methods[] = self::method_data(NHP_GATEWAY_ID, $title, $desc, NHP_MARK_URL);
+			$methods[] = self::method_data(NOHOLDPAY_GATEWAY_ID, $title, $desc, NOHOLDPAY_MARK_URL);
 		} else {
 			foreach ($groups as $g) {
 				// Honour the per-group gateway's own WooCommerce enable toggle so a
 				// group switched off in WooCommerce > Payments does not still appear
-				// in the block checkout (parity with NHP_Group_Gateway::is_available).
+				// in the block checkout (parity with NoHoldPay_Group_Gateway::is_available).
 				$opt = get_option('woocommerce_noholdpay_grp_' . $g['id'] . '_settings');
 				if (is_array($opt) && isset($opt['enabled']) && 'yes' !== $opt['enabled']) {
 					continue;
@@ -116,16 +116,16 @@ class NHP_Blocks_Support extends AbstractPaymentMethodType {
 					$g['name'],
 					isset($g['description']) ? $g['description'] : '',
 					// The group's own logo if set, else the official NoHoldPay mark.
-					!empty($g['image']) ? $g['image'] : NHP_MARK_URL
+					!empty($g['image']) ? $g['image'] : NOHOLDPAY_MARK_URL
 				);
 			}
-			if (NHP_API::get_setting('show_all_coins', 'yes') !== 'no') {
-				$methods[] = self::method_data(NHP_GATEWAY_ID, $title, $desc, NHP_MARK_URL);
+			if (NoHoldPay_API::get_setting('show_all_coins', 'yes') !== 'no') {
+				$methods[] = self::method_data(NOHOLDPAY_GATEWAY_ID, $title, $desc, NOHOLDPAY_MARK_URL);
 			}
 		}
 
 		self::register_script();
-		wp_localize_script('nhp-blocks', 'nhpBlocksData', array('methods' => $methods));
+		wp_localize_script('noholdpay-blocks', 'noholdpayBlocksData', array('methods' => $methods));
 
 		foreach ($methods as $m) {
 			$registry->register(new self($m['name'], $active));

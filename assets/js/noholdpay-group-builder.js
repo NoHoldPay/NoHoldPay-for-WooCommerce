@@ -2,13 +2,13 @@
 ( function ( $ ) {
 	'use strict';
 
-	var cfg = window.nhpBuilder || {};
+	var cfg = window.noholdpayBuilder || {};
 	var L = cfg.i18n || {};
 
 	$( function () {
-		var $hidden = $( '#nhp-token-groups' );
-		var $container = $( '#nhp-groups' );
-		var $addBtn = $( '#nhp-add-group' );
+		var $hidden = $( '#noholdpay-token-groups' );
+		var $container = $( '#noholdpay-groups' );
+		var $addBtn = $( '#noholdpay-add-group' );
 		if ( ! $hidden.length || ! $container.length ) {
 			return;
 		}
@@ -47,17 +47,17 @@
 				return;
 			}
 			var out = [];
-			$container.find( '.nhp-group' ).each( function ( idx ) {
+			$container.find( '.noholdpay-group' ).each( function ( idx ) {
 				var $g = $( this );
 				out.push( {
 					id: $g.attr( 'data-gid' ),
-					name: $.trim( $g.find( '.nhp-name' ).val() || '' ),
-					description: $.trim( $g.find( '.nhp-desc' ).val() || '' ),
-					image: $.trim( $g.find( '.nhp-image' ).val() || '' ),
+					name: $.trim( $g.find( '.noholdpay-name' ).val() || '' ),
+					description: $.trim( $g.find( '.noholdpay-desc' ).val() || '' ),
+					image: $.trim( $g.find( '.noholdpay-image' ).val() || '' ),
 					tokens: ( $g.data( 'tokens' ) || [] ).slice(),
-					default_token: $g.find( '.nhp-default' ).val() || '',
-					enabled: $g.find( '.nhp-enabled' ).is( ':checked' ),
-					restrict: $g.find( '.nhp-restrict' ).is( ':checked' ),
+					default_token: $g.find( '.noholdpay-default' ).val() || '',
+					enabled: $g.find( '.noholdpay-enabled' ).is( ':checked' ),
+					restrict: $g.find( '.noholdpay-restrict' ).is( ':checked' ),
 					sort_order: idx,
 				} );
 			} );
@@ -71,15 +71,15 @@
 			var mono = esc( ( t.symbol || '?' ).charAt( 0 ).toUpperCase() );
 			var iconUrl = t.icon || t.icon_url || '';
 			var img = iconUrl
-				? '<img class="nhp-chip-img" alt="" decoding="async" src="' + esc( iconUrl ) + '">'
+				? '<img class="noholdpay-chip-img" alt="" decoding="async" src="' + esc( iconUrl ) + '">'
 				: '';
 			return (
-				'<button type="button" class="nhp-chip' + ( on ? ' is-on' : '' ) + '"' +
+				'<button type="button" class="noholdpay-chip' + ( on ? ' is-on' : '' ) + '"' +
 				' data-value="' + esc( t.value ) + '" data-filter="' + esc( filter ) + '"' +
 				' title="' + esc( t.name + ' (' + t.chain_name + ')' ) + '">' +
-				'<span class="nhp-chip-ic"><span class="nhp-chip-mono">' + mono + '</span>' + img + '</span>' +
-				'<span class="nhp-chip-sym">' + esc( t.symbol ) + '</span>' +
-				'<span class="nhp-chip-net">' + esc( t.chain_name ) + ( t.stable ? ' &middot; stable' : '' ) + '</span>' +
+				'<span class="noholdpay-chip-ic"><span class="noholdpay-chip-mono">' + mono + '</span>' + img + '</span>' +
+				'<span class="noholdpay-chip-sym">' + esc( t.symbol ) + '</span>' +
+				'<span class="noholdpay-chip-net">' + esc( t.chain_name ) + ( t.stable ? ' &middot; ' + esc( L.stable ) : '' ) + '</span>' +
 				'</button>'
 			);
 		}
@@ -88,9 +88,9 @@
 			if ( ! coinsLoaded ) {
 				var saved =
 					selected && selected.length
-						? '<div class="nhp-coin-saved">' + esc( L.savedCoins ) + ': ' + esc( selected.join( ', ' ) ) + '</div>'
+						? '<div class="noholdpay-coin-saved">' + esc( L.savedCoins ) + ': ' + esc( selected.join( ', ' ) ) + '</div>'
 						: '';
-				return '<div class="nhp-coin-msg">' + esc( coinsError || L.loading ) + '</div>' + saved;
+				return '<div class="noholdpay-coin-msg">' + esc( coinsError || L.loading ) + '</div>' + saved;
 			}
 
 			var byChain = {},
@@ -104,19 +104,19 @@
 			} );
 
 			var html =
-				'<div class="nhp-coin-searchwrap">' +
-				'<input type="text" class="nhp-coin-search" placeholder="' + esc( L.search ) + '" />' +
+				'<div class="noholdpay-coin-searchwrap">' +
+				'<input type="text" class="noholdpay-coin-search" placeholder="' + esc( L.search ) + '" />' +
 				'</div>' +
-				'<div class="nhp-coin-scroll">';
+				'<div class="noholdpay-coin-scroll">';
 			order.forEach( function ( chain ) {
 				var c = byChain[ chain ];
-				html += '<div class="nhp-chain"><div class="nhp-chain-name">' + esc( c.name ) + '</div><div class="nhp-chain-coins">';
+				html += '<div class="noholdpay-chain"><div class="noholdpay-chain-name">' + esc( c.name ) + '</div><div class="noholdpay-chain-coins">';
 				c.coins.forEach( function ( t ) {
 					html += chipHtml( t, selected.indexOf( t.value ) !== -1 );
 				} );
 				html += '</div></div>';
 			} );
-			html += '<div class="nhp-coin-nomatch" style="display:none;">' + esc( L.noMatch ) + '</div>';
+			html += '<div class="noholdpay-coin-nomatch" style="display:none;">' + esc( L.noMatch ) + '</div>';
 			html += '</div>';
 			return html;
 		}
@@ -125,11 +125,11 @@
 		// the monogram stays. Do not treat complete+naturalWidth===0 as broken up
 		// front - that wrongly removes SVGs that have not decoded yet.
 		function bindIcons( $scope ) {
-			$scope.find( '.nhp-chip-img' ).each( function () {
+			$scope.find( '.noholdpay-chip-img' ).each( function () {
 				var img = this;
 				var $img = $( img );
 				var reveal = function () {
-					$img.closest( '.nhp-chip-ic' ).addClass( 'has-icon' );
+					$img.closest( '.noholdpay-chip-ic' ).addClass( 'has-icon' );
 				};
 				var fail = function () {
 					$img.remove();
@@ -152,12 +152,12 @@
 
 		function updateCount( $g ) {
 			var n = ( $g.data( 'tokens' ) || [] ).length;
-			$g.find( '.nhp-coins-count' ).text( n + ' ' + ( L.selected || 'selected' ) );
+			$g.find( '.noholdpay-coins-count' ).text( n + ' ' + ( L.selected || 'selected' ) );
 			$g.toggleClass( 'has-coins', n > 0 );
 		}
 
 		function refreshDefault( $g ) {
-			var $sel = $g.find( '.nhp-default' );
+			var $sel = $g.find( '.noholdpay-default' );
 			var cur = $sel.val();
 			var tokens = $g.data( 'tokens' ) || [];
 			var html = '<option value="">' + esc( L.defaultNone ) + '</option>';
@@ -171,10 +171,10 @@
 		// hide the monogram on success, fall back to the monogram on failure.
 		// (load/error do not bubble, so this is bound per element, not delegated.)
 		function bindLogo( $g ) {
-			var $img = $g.find( '.nhp-image-preview' );
-			var $logo = $g.find( '.nhp-group-logo' );
+			var $img = $g.find( '.noholdpay-image-preview' );
+			var $logo = $g.find( '.noholdpay-group-logo' );
 			var hasUrl = function () {
-				return $.trim( $g.find( '.nhp-image' ).val() || '' ) !== '';
+				return $.trim( $g.find( '.noholdpay-image' ).val() || '' ) !== '';
 			};
 			$img.on( 'load', function () {
 				if ( hasUrl() && this.naturalWidth > 0 ) {
@@ -197,10 +197,10 @@
 		}
 
 		function addGroupCard( group ) {
-			if ( $container.find( '.nhp-empty' ).length ) {
+			if ( $container.find( '.noholdpay-empty' ).length ) {
 				$container.empty();
 			}
-			var $g = $( '<div class="nhp-group"></div>' );
+			var $g = $( '<div class="noholdpay-group"></div>' );
 			$g.attr( 'data-gid', group.id || uid() );
 			$g.data( 'tokens', ( group.tokens || [] ).slice() );
 
@@ -210,31 +210,31 @@
 			var logoClass = group.image ? ' has-img' : '';
 
 			$g.html(
-				'<div class="nhp-group-head">' +
-					'<span class="nhp-group-logo' + logoClass + '"><img class="nhp-image-preview" alt=""' + imgShown + ' src="' + esc( group.image || '' ) + '"><span class="nhp-group-logo-ph">' + esc( ( group.name || 'G' ).charAt( 0 ).toUpperCase() ) + '</span></span>' +
-					'<input type="text" class="nhp-name" placeholder="' + esc( L.name ) + '" value="' + esc( group.name || '' ) + '">' +
-					'<label class="nhp-switch"><input type="checkbox" class="nhp-enabled"' + enabledChecked + '><span>' + esc( L.enabled ) + '</span></label>' +
-					'<button type="button" class="button-link nhp-remove" title="' + esc( L.remove ) + '"><span class="dashicons dashicons-trash"></span></button>' +
+				'<div class="noholdpay-group-head">' +
+					'<span class="noholdpay-group-logo' + logoClass + '"><img class="noholdpay-image-preview" alt=""' + imgShown + ' src="' + esc( group.image || '' ) + '"><span class="noholdpay-group-logo-ph">' + esc( ( group.name || 'G' ).charAt( 0 ).toUpperCase() ) + '</span></span>' +
+					'<input type="text" class="noholdpay-name" placeholder="' + esc( L.name ) + '" value="' + esc( group.name || '' ) + '">' +
+					'<label class="noholdpay-switch"><input type="checkbox" class="noholdpay-enabled"' + enabledChecked + '><span>' + esc( L.enabled ) + '</span></label>' +
+					'<button type="button" class="button-link noholdpay-remove" title="' + esc( L.remove ) + '"><span class="dashicons dashicons-trash"></span></button>' +
 				'</div>' +
-				'<div class="nhp-group-body">' +
-					'<div class="nhp-row">' +
-						'<label class="nhp-lbl">' + esc( L.desc ) + '<input type="text" class="nhp-desc" value="' + esc( group.description || '' ) + '"></label>' +
+				'<div class="noholdpay-group-body">' +
+					'<div class="noholdpay-row">' +
+						'<label class="noholdpay-lbl">' + esc( L.desc ) + '<input type="text" class="noholdpay-desc" value="' + esc( group.description || '' ) + '"></label>' +
 					'</div>' +
-					'<div class="nhp-row nhp-logo-row">' +
-						'<label class="nhp-lbl">' + esc( L.image ) + '<input type="text" class="nhp-image" placeholder="https://..." value="' + esc( group.image || '' ) + '"></label>' +
-						'<span class="nhp-hint">' + esc( L.imageHint ) + '</span>' +
+					'<div class="noholdpay-row noholdpay-logo-row">' +
+						'<label class="noholdpay-lbl">' + esc( L.image ) + '<input type="text" class="noholdpay-image" placeholder="https://..." value="' + esc( group.image || '' ) + '"></label>' +
+						'<span class="noholdpay-hint">' + esc( L.imageHint ) + '</span>' +
 					'</div>' +
-					'<div class="nhp-coins-head"><strong>' + esc( L.coinsHeading ) + '</strong><span class="nhp-coins-count"></span></div>' +
-					'<div class="nhp-coins"></div>' +
-					'<div class="nhp-group-foot">' +
-						'<label class="nhp-lbl nhp-lbl-inline">' + esc( L.def ) + '<select class="nhp-default"></select></label>' +
-						'<label class="nhp-switch"><input type="checkbox" class="nhp-restrict"' + restrictChecked + '><span>' + esc( L.restrict ) + '</span></label>' +
-						'<span class="nhp-order"><button type="button" class="button nhp-up" title="Move up"><span class="dashicons dashicons-arrow-up-alt2"></span></button><button type="button" class="button nhp-down" title="Move down"><span class="dashicons dashicons-arrow-down-alt2"></span></button></span>' +
+					'<div class="noholdpay-coins-head"><strong>' + esc( L.coinsHeading ) + '</strong><span class="noholdpay-coins-count"></span></div>' +
+					'<div class="noholdpay-coins"></div>' +
+					'<div class="noholdpay-group-foot">' +
+						'<label class="noholdpay-lbl noholdpay-lbl-inline">' + esc( L.def ) + '<select class="noholdpay-default"></select></label>' +
+						'<label class="noholdpay-switch"><input type="checkbox" class="noholdpay-restrict"' + restrictChecked + '><span>' + esc( L.restrict ) + '</span></label>' +
+						'<span class="noholdpay-order"><button type="button" class="button noholdpay-up" title="' + esc( L.moveUp ) + '"><span class="dashicons dashicons-arrow-up-alt2"></span></button><button type="button" class="button noholdpay-down" title="' + esc( L.moveDown ) + '"><span class="dashicons dashicons-arrow-down-alt2"></span></button></span>' +
 					'</div>' +
 				'</div>'
 			);
 			$container.append( $g );
-			var $coins = $g.find( '.nhp-coins' );
+			var $coins = $g.find( '.noholdpay-coins' );
 			$coins.html( coinPickerHtml( $g.data( 'tokens' ) ) );
 			bindIcons( $coins );
 			bindLogo( $g );
@@ -246,26 +246,26 @@
 			rendered = true;
 			$container.empty();
 			if ( ! groups.length ) {
-				$container.html( '<p class="nhp-empty">' + esc( L.noGroups ) + '</p>' );
+				$container.html( '<p class="noholdpay-empty">' + esc( L.noGroups ) + '</p>' );
 				return;
 			}
 			groups.forEach( addGroupCard );
 		}
 
-		$container.on( 'change keyup', '.nhp-name, .nhp-desc', function () {
-			var $g = $( this ).closest( '.nhp-group' );
-			var nm = $.trim( $g.find( '.nhp-name' ).val() || '' );
-			$g.find( '.nhp-group-logo-ph' ).text( ( nm || 'G' ).charAt( 0 ).toUpperCase() );
+		$container.on( 'change keyup', '.noholdpay-name, .noholdpay-desc', function () {
+			var $g = $( this ).closest( '.noholdpay-group' );
+			var nm = $.trim( $g.find( '.noholdpay-name' ).val() || '' );
+			$g.find( '.noholdpay-group-logo-ph' ).text( ( nm || 'G' ).charAt( 0 ).toUpperCase() );
 			serialize();
 		} );
-		$container.on( 'change', '.nhp-enabled, .nhp-restrict', function () {
-			$( this ).closest( '.nhp-group' ).toggleClass( 'is-disabled', ! $( this ).closest( '.nhp-group' ).find( '.nhp-enabled' ).is( ':checked' ) );
+		$container.on( 'change', '.noholdpay-enabled, .noholdpay-restrict', function () {
+			$( this ).closest( '.noholdpay-group' ).toggleClass( 'is-disabled', ! $( this ).closest( '.noholdpay-group' ).find( '.noholdpay-enabled' ).is( ':checked' ) );
 			serialize();
 		} );
-		$container.on( 'keyup change', '.nhp-image', function () {
+		$container.on( 'keyup change', '.noholdpay-image', function () {
 			var url = $.trim( $( this ).val() || '' );
-			var $logo = $( this ).closest( '.nhp-group' ).find( '.nhp-group-logo' );
-			var $img = $logo.find( '.nhp-image-preview' );
+			var $logo = $( this ).closest( '.noholdpay-group' ).find( '.noholdpay-group-logo' );
+			var $img = $logo.find( '.noholdpay-image-preview' );
 			// Update the src and let the per-card load/error handler decide whether
 			// to show the image or fall back to the monogram.
 			if ( url ) {
@@ -278,12 +278,12 @@
 		} );
 
 		// Toggle a coin chip.
-		$container.on( 'click', '.nhp-chip', function () {
+		$container.on( 'click', '.noholdpay-chip', function () {
 			var $chip = $( this );
 			$chip.toggleClass( 'is-on' );
-			var $g = $chip.closest( '.nhp-group' );
+			var $g = $chip.closest( '.noholdpay-group' );
 			var tokens = [];
-			$g.find( '.nhp-chip.is-on' ).each( function () {
+			$g.find( '.noholdpay-chip.is-on' ).each( function () {
 				tokens.push( $( this ).attr( 'data-value' ) );
 			} );
 			$g.data( 'tokens', tokens );
@@ -291,17 +291,17 @@
 			updateCount( $g );
 			serialize();
 		} );
-		$container.on( 'change', '.nhp-default', serialize );
+		$container.on( 'change', '.noholdpay-default', serialize );
 
 		// Filter chips as the merchant types.
-		$container.on( 'keyup', '.nhp-coin-search', function () {
+		$container.on( 'keyup', '.noholdpay-coin-search', function () {
 			var q = ( $( this ).val() || '' ).toLowerCase().replace( /\s+/g, ' ' ).trim();
-			var $scroll = $( this ).closest( '.nhp-coins' ).find( '.nhp-coin-scroll' );
+			var $scroll = $( this ).closest( '.noholdpay-coins' ).find( '.noholdpay-coin-scroll' );
 			var anyVisible = false;
-			$scroll.find( '.nhp-chain' ).each( function () {
+			$scroll.find( '.noholdpay-chain' ).each( function () {
 				var $chain = $( this );
 				var shown = 0;
-				$chain.find( '.nhp-chip' ).each( function () {
+				$chain.find( '.noholdpay-chip' ).each( function () {
 					var match = ! q || ( $( this ).attr( 'data-filter' ) || '' ).indexOf( q ) !== -1;
 					$( this ).toggle( match );
 					if ( match ) {
@@ -313,27 +313,27 @@
 					anyVisible = true;
 				}
 			} );
-			$scroll.find( '.nhp-coin-nomatch' ).toggle( ! anyVisible );
+			$scroll.find( '.noholdpay-coin-nomatch' ).toggle( ! anyVisible );
 		} );
 
-		$container.on( 'click', '.nhp-remove', function () {
-			$( this ).closest( '.nhp-group' ).remove();
-			if ( ! $container.find( '.nhp-group' ).length ) {
-				$container.html( '<p class="nhp-empty">' + esc( L.noGroups ) + '</p>' );
+		$container.on( 'click', '.noholdpay-remove', function () {
+			$( this ).closest( '.noholdpay-group' ).remove();
+			if ( ! $container.find( '.noholdpay-group' ).length ) {
+				$container.html( '<p class="noholdpay-empty">' + esc( L.noGroups ) + '</p>' );
 			}
 			serialize();
 		} );
-		$container.on( 'click', '.nhp-up', function () {
-			var $g = $( this ).closest( '.nhp-group' ),
-				$p = $g.prev( '.nhp-group' );
+		$container.on( 'click', '.noholdpay-up', function () {
+			var $g = $( this ).closest( '.noholdpay-group' ),
+				$p = $g.prev( '.noholdpay-group' );
 			if ( $p.length ) {
 				$g.insertBefore( $p );
 				serialize();
 			}
 		} );
-		$container.on( 'click', '.nhp-down', function () {
-			var $g = $( this ).closest( '.nhp-group' ),
-				$n = $g.next( '.nhp-group' );
+		$container.on( 'click', '.noholdpay-down', function () {
+			var $g = $( this ).closest( '.noholdpay-group' ),
+				$n = $g.next( '.noholdpay-group' );
 			if ( $n.length ) {
 				$g.insertAfter( $n );
 				serialize();
@@ -348,8 +348,8 @@
 		$( '#mainform' ).on( 'submit', function ( e ) {
 			serialize();
 			var empty = [];
-			$container.find( '.nhp-group' ).each( function () {
-				var nm = $.trim( $( this ).find( '.nhp-name' ).val() || '' );
+			$container.find( '.noholdpay-group' ).each( function () {
+				var nm = $.trim( $( this ).find( '.noholdpay-name' ).val() || '' );
 				if ( nm && ! ( $( this ).data( 'tokens' ) || [] ).length ) {
 					empty.push( nm );
 				}
@@ -361,13 +361,13 @@
 
 		// Load the coin catalogue, then render the group cards.
 		$addBtn.prop( 'disabled', true );
-		$container.html( '<p class="nhp-loading">' + esc( L.loading ) + '</p>' );
+		$container.html( '<p class="noholdpay-loading">' + esc( L.loading ) + '</p>' );
 		$.ajax( {
 			url: cfg.ajaxUrl,
 			type: 'post',
 			dataType: 'json',
 			data: {
-				action: 'nhp_coins',
+				action: 'noholdpay_coins',
 				nonce: cfg.nonce,
 				api_key: $( '#woocommerce_' + 'noholdpay_api_key' ).val(),
 				api_url: $( '#woocommerce_' + 'noholdpay_api_url' ).val(),

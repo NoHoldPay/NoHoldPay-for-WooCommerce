@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-class NHP_API {
+class NoHoldPay_API {
 
 	const DEFAULT_API_URL   = 'https://api.noholdpay.com';
 	const WEBHOOK_TOLERANCE = 300;
@@ -38,7 +38,7 @@ class NHP_API {
 	 * @return array
 	 */
 	public static function settings() {
-		$settings = get_option('woocommerce_' . NHP_GATEWAY_ID . '_settings', array());
+		$settings = get_option('woocommerce_' . NOHOLDPAY_GATEWAY_ID . '_settings', array());
 		return is_array($settings) ? $settings : array();
 	}
 
@@ -202,7 +202,7 @@ class NHP_API {
 			'headers' => array(
 				'Authorization' => 'Bearer ' . $key,
 				'Accept'        => 'application/json',
-				'User-Agent'    => 'noholdpay-non-custodial-crypto-payments/' . NHP_VERSION,
+				'User-Agent'    => 'noholdpay-non-custodial-crypto-payments/' . NOHOLDPAY_VERSION,
 			),
 			'sslverify' => true,
 		);

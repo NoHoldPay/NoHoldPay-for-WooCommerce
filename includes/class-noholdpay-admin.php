@@ -8,11 +8,11 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-class NHP_Admin {
+class NoHoldPay_Admin {
 
 	public static function init() {
-		add_action('wp_ajax_nhp_coins', array(__CLASS__, 'ajax_coins'));
-		add_action('wp_ajax_nhp_test', array(__CLASS__, 'ajax_test'));
+		add_action('wp_ajax_noholdpay_coins', array(__CLASS__, 'ajax_coins'));
+		add_action('wp_ajax_noholdpay_test', array(__CLASS__, 'ajax_test'));
 		add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue'));
 	}
 
@@ -31,28 +31,28 @@ class NHP_Admin {
 		$tab     = isset($_GET['tab']) ? sanitize_text_field(wp_unslash($_GET['tab'])) : '';
 		$section = isset($_GET['section']) ? sanitize_text_field(wp_unslash($_GET['section'])) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		if ($page !== 'wc-settings' || $tab !== 'checkout' || $section !== NHP_GATEWAY_ID) {
+		if ($page !== 'wc-settings' || $tab !== 'checkout' || $section !== NOHOLDPAY_GATEWAY_ID) {
 			return;
 		}
 
 		wp_enqueue_style(
-			'nhp-group-builder',
-			NHP_PLUGIN_URL . 'assets/css/nhp-group-builder.css',
+			'noholdpay-group-builder',
+			NOHOLDPAY_PLUGIN_URL . 'assets/css/noholdpay-group-builder.css',
 			array(),
-			NHP_VERSION
+			NOHOLDPAY_VERSION
 		);
 
 		wp_enqueue_script(
-			'nhp-group-builder',
-			NHP_PLUGIN_URL . 'assets/js/nhp-group-builder.js',
+			'noholdpay-group-builder',
+			NOHOLDPAY_PLUGIN_URL . 'assets/js/noholdpay-group-builder.js',
 			array('jquery'),
-			NHP_VERSION,
+			NOHOLDPAY_VERSION,
 			true
 		);
 
-		wp_localize_script('nhp-group-builder', 'nhpBuilder', array(
+		wp_localize_script('noholdpay-group-builder', 'noholdpayBuilder', array(
 			'ajaxUrl' => admin_url('admin-ajax.php'),
-			'nonce'   => wp_create_nonce('nhp_admin'),
+			'nonce'   => wp_create_nonce('noholdpay_admin'),
 			'i18n'    => array(
 				'loading'     => __('Loading coins...', 'noholdpay-non-custodial-crypto-payments'),
 				'coinsError'  => __('Could not load coins. Enter a valid API key and Save, then reload this page.', 'noholdpay-non-custodial-crypto-payments'),
@@ -74,6 +74,9 @@ class NHP_Admin {
 				'addGroup'    => __('Add coin group', 'noholdpay-non-custodial-crypto-payments'),
 				'noGroups'    => __('No coin groups yet. Add one to show it as its own payment method at checkout.', 'noholdpay-non-custodial-crypto-payments'),
 				'remove'      => __('Remove', 'noholdpay-non-custodial-crypto-payments'),
+				'moveUp'      => __('Move up', 'noholdpay-non-custodial-crypto-payments'),
+				'moveDown'    => __('Move down', 'noholdpay-non-custodial-crypto-payments'),
+				'stable'      => __('stable', 'noholdpay-non-custodial-crypto-payments'),
 				/* translators: %s: comma-separated group names */
 				'noCoins'     => __('These coin groups have no coins and will not be saved: %s. Save anyway?', 'noholdpay-non-custodial-crypto-payments'),
 			),
@@ -86,16 +89,16 @@ class NHP_Admin {
 	 * @return void
 	 */
 	public static function ajax_coins() {
-		check_ajax_referer('nhp_admin', 'nonce');
+		check_ajax_referer('noholdpay_admin', 'nonce');
 		if (!current_user_can('manage_woocommerce')) {
 			wp_send_json(array('error' => __('You do not have permission.', 'noholdpay-non-custodial-crypto-payments')));
 		}
 
 		$key = isset($_POST['api_key']) ? sanitize_text_field(wp_unslash($_POST['api_key'])) : '';
 		$url = isset($_POST['api_url']) ? esc_url_raw(wp_unslash($_POST['api_url'])) : '';
-		NHP_API::set_override($key, $url);
+		NoHoldPay_API::set_override($key, $url);
 
-		$result = NHP_API::get_chains();
+		$result = NoHoldPay_API::get_chains();
 		if (!$result['ok'] || !is_array($result['data'])) {
 			wp_send_json(array('error' => sprintf('(%s) %s', $result['code'], $result['message'])));
 		}
@@ -116,7 +119,7 @@ class NHP_Admin {
 					'symbol'     => $coin['symbol'],
 					'name'       => isset($coin['name']) ? $coin['name'] : $coin['symbol'],
 					'stable'     => !empty($coin['is_stablecoin']),
-					'icon'       => NHP_Icons::icon_url($coin['symbol']),
+					'icon'       => NoHoldPay_Icons::icon_url($coin['symbol']),
 				);
 			}
 		}
@@ -130,7 +133,7 @@ class NHP_Admin {
 	 * @return void
 	 */
 	public static function ajax_test() {
-		check_ajax_referer('nhp_admin', 'nonce');
+		check_ajax_referer('noholdpay_admin', 'nonce');
 		if (!current_user_can('manage_woocommerce')) {
 			wp_send_json(array('error' => __('You do not have permission.', 'noholdpay-non-custodial-crypto-payments')));
 		}
@@ -140,10 +143,10 @@ class NHP_Admin {
 		if ($key === '') {
 			wp_send_json(array('error' => __('An API key is required.', 'noholdpay-non-custodial-crypto-payments')));
 		}
-		NHP_API::set_override($key, $url);
+		NoHoldPay_API::set_override($key, $url);
 
-		$result = NHP_API::test_connection();
-		$mode = NHP_API::get_mode();
+		$result = NoHoldPay_API::test_connection();
+		$mode = NoHoldPay_API::get_mode();
 
 		if ($result['ok']) {
 			wp_send_json(array(

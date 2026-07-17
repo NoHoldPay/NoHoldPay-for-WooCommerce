@@ -3,14 +3,14 @@
  * A single coin group presented as its own WooCommerce payment method.
  *
  * Lightweight: it reads the shared configuration from the base NoHoldPay gateway
- * (via NHP_API) and delegates payment creation to NHP_Gateway::start_payment().
+ * (via NoHoldPay_API) and delegates payment creation to NoHoldPay_Gateway::start_payment().
  */
 
 if (!defined('ABSPATH')) {
 	exit;
 }
 
-class NHP_Group_Gateway extends WC_Payment_Gateway {
+class NoHoldPay_Group_Gateway extends WC_Payment_Gateway {
 
 	/** @var array */
 	protected $group;
@@ -40,13 +40,13 @@ class NHP_Group_Gateway extends WC_Payment_Gateway {
 
 		// Available only when the base gateway is enabled AND this group's own
 		// toggle is on.
-		$base_enabled  = (NHP_API::get_setting('enabled', 'no') === 'yes');
+		$base_enabled  = (NoHoldPay_API::get_setting('enabled', 'no') === 'yes');
 		$own_enabled   = ($this->get_option('enabled', 'yes') !== 'no');
 		$this->enabled = ($base_enabled && $own_enabled) ? 'yes' : 'no';
 
 		// The group's own logo if set, otherwise the official NoHoldPay mark, so
 		// every NoHoldPay method carries branding at checkout.
-		$this->icon = !empty($group['image']) ? esc_url($group['image']) : NHP_MARK_URL;
+		$this->icon = !empty($group['image']) ? esc_url($group['image']) : NOHOLDPAY_MARK_URL;
 
 		add_action('woocommerce_update_options_payment_gateways_' . $this->id, array($this, 'process_admin_options'));
 	}
@@ -55,11 +55,11 @@ class NHP_Group_Gateway extends WC_Payment_Gateway {
 		if ($this->enabled !== 'yes') {
 			return false;
 		}
-		return NHP_Gateway::availability_ok();
+		return NoHoldPay_Gateway::availability_ok();
 	}
 
 	public function process_payment($order_id) {
-		return NHP_Gateway::start_payment(wc_get_order($order_id), $this->group);
+		return NoHoldPay_Gateway::start_payment(wc_get_order($order_id), $this->group);
 	}
 
 	/**
@@ -68,7 +68,7 @@ class NHP_Group_Gateway extends WC_Payment_Gateway {
 	 * @return void
 	 */
 	public function admin_options() {
-		$url = admin_url('admin.php?page=wc-settings&tab=checkout&section=' . NHP_GATEWAY_ID);
+		$url = admin_url('admin.php?page=wc-settings&tab=checkout&section=' . NOHOLDPAY_GATEWAY_ID);
 		echo '<p>' . sprintf(
 			/* translators: %s: settings link */
 			esc_html__('This coin group is configured on the %s settings.', 'noholdpay-non-custodial-crypto-payments'),

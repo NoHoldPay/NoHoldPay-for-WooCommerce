@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-class NHP_Icons {
+class NoHoldPay_Icons {
 
 	/** Symbols whose bundled filename differs from the coin symbol. */
 	private static $alias = array(
@@ -50,7 +50,7 @@ class NHP_Icons {
 			if ($name === '' || !preg_match('/^[a-z0-9]+$/', $name)) {
 				continue;
 			}
-			$path = NHP_PLUGIN_DIR . 'assets/icons/' . $name . '.svg';
+			$path = NOHOLDPAY_PLUGIN_DIR . 'assets/icons/' . $name . '.svg';
 			if (is_readable($path)) {
 				return $path;
 			}
@@ -69,9 +69,9 @@ class NHP_Icons {
 		if ($path === '') {
 			return '';
 		}
-		$url = NHP_PLUGIN_URL . 'assets/icons/' . basename($path);
-		if (defined('NHP_VERSION') && NHP_VERSION) {
-			$url = add_query_arg('ver', NHP_VERSION, $url);
+		$url = NOHOLDPAY_PLUGIN_URL . 'assets/icons/' . basename($path);
+		if (defined('NOHOLDPAY_VERSION') && NOHOLDPAY_VERSION) {
+			$url = add_query_arg('ver', NOHOLDPAY_VERSION, $url);
 		}
 		return $url;
 	}

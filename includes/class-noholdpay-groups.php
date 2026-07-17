@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-class NHP_Groups {
+class NoHoldPay_Groups {
 
 	/**
 	 * Decode the configured coin groups, keeping only enabled, well-formed ones,
@@ -17,7 +17,7 @@ class NHP_Groups {
 	 * @return array
 	 */
 	public static function load() {
-		$groups = json_decode((string) NHP_API::get_setting('token_groups', '[]'), true);
+		$groups = json_decode((string) NoHoldPay_API::get_setting('token_groups', '[]'), true);
 		if (!is_array($groups)) {
 			return array();
 		}

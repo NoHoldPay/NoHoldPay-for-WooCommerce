@@ -4,67 +4,67 @@
  * accent with graceful fallbacks.
  */
 
-#nhp-groups {
-	--nhp-accent: #7f54b3;
-	--nhp-accent-soft: #f3eefa;
-	--nhp-border: #dcdcde;
-	--nhp-muted: #646970;
+#noholdpay-groups {
+	--noholdpay-accent: #7f54b3;
+	--noholdpay-accent-soft: #f3eefa;
+	--noholdpay-border: #dcdcde;
+	--noholdpay-muted: #646970;
 	max-width: 860px;
 }
 
 /* Empty / loading / error states */
-#nhp-groups .nhp-empty,
-#nhp-groups .nhp-loading {
+#noholdpay-groups .noholdpay-empty,
+#noholdpay-groups .noholdpay-loading {
 	margin: 0;
 	padding: 18px;
-	border: 1px dashed var(--nhp-border);
+	border: 1px dashed var(--noholdpay-border);
 	border-radius: 8px;
 	background: #fff;
-	color: var(--nhp-muted);
+	color: var(--noholdpay-muted);
 	text-align: center;
 }
 
 /* Group card */
-#nhp-groups .nhp-group {
-	border: 1px solid var(--nhp-border);
+#noholdpay-groups .noholdpay-group {
+	border: 1px solid var(--noholdpay-border);
 	background: #fff;
 	border-radius: 10px;
 	margin-bottom: 14px;
 	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 	overflow: hidden;
 }
-#nhp-groups .nhp-group.is-disabled {
+#noholdpay-groups .noholdpay-group.is-disabled {
 	opacity: 0.62;
 }
 
 /* Card header */
-#nhp-groups .nhp-group-head {
+#noholdpay-groups .noholdpay-group-head {
 	display: flex;
 	align-items: center;
 	gap: 10px;
 	padding: 12px 14px;
 	background: #fbfbfc;
-	border-bottom: 1px solid var(--nhp-border);
+	border-bottom: 1px solid var(--noholdpay-border);
 }
-#nhp-groups .nhp-group-logo {
+#noholdpay-groups .noholdpay-group-logo {
 	position: relative;
 	flex: 0 0 auto;
 	width: 34px;
 	height: 34px;
 	border-radius: 8px;
-	background: var(--nhp-accent-soft);
-	color: var(--nhp-accent);
+	background: var(--noholdpay-accent-soft);
+	color: var(--noholdpay-accent);
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	overflow: hidden;
 }
-#nhp-groups .nhp-group-logo-ph {
+#noholdpay-groups .noholdpay-group-logo-ph {
 	font-weight: 700;
 	font-size: 15px;
 	line-height: 1;
 }
-#nhp-groups .nhp-group-logo .nhp-image-preview {
+#noholdpay-groups .noholdpay-group-logo .noholdpay-image-preview {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -72,10 +72,10 @@
 	object-fit: contain;
 	background: #fff;
 }
-#nhp-groups .nhp-group-logo.has-img .nhp-group-logo-ph {
+#noholdpay-groups .noholdpay-group-logo.has-img .noholdpay-group-logo-ph {
 	display: none;
 }
-#nhp-groups .nhp-group-head .nhp-name {
+#noholdpay-groups .noholdpay-group-head .noholdpay-name {
 	flex: 1 1 auto;
 	min-width: 0;
 	font-weight: 600;
@@ -84,18 +84,18 @@
 }
 
 /* Small pill switch label (Enabled / Restrict) */
-#nhp-groups .nhp-switch {
+#noholdpay-groups .noholdpay-switch {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
 	font-weight: 500;
-	color: var(--nhp-muted);
+	color: var(--noholdpay-muted);
 	white-space: nowrap;
 }
-#nhp-groups .nhp-switch input {
+#noholdpay-groups .noholdpay-switch input {
 	margin: 0;
 }
-#nhp-groups .nhp-remove {
+#noholdpay-groups .noholdpay-remove {
 	color: #b32d2e;
 	text-decoration: none;
 	display: inline-flex;
@@ -103,27 +103,27 @@
 	padding: 4px;
 	cursor: pointer;
 }
-#nhp-groups .nhp-remove:hover {
+#noholdpay-groups .noholdpay-remove:hover {
 	color: #8a2020;
 }
 
 /* Card body */
-#nhp-groups .nhp-group-body {
+#noholdpay-groups .noholdpay-group-body {
 	padding: 14px;
 }
-#nhp-groups .nhp-row {
+#noholdpay-groups .noholdpay-row {
 	margin-bottom: 12px;
 }
-#nhp-groups .nhp-lbl {
+#noholdpay-groups .noholdpay-lbl {
 	display: block;
 	font-size: 12px;
 	font-weight: 600;
-	color: var(--nhp-muted);
+	color: var(--noholdpay-muted);
 	text-transform: uppercase;
 	letter-spacing: 0.02em;
 	margin-bottom: 4px;
 }
-#nhp-groups .nhp-lbl input[type="text"] {
+#noholdpay-groups .noholdpay-lbl input[type="text"] {
 	display: block;
 	width: 100%;
 	margin-top: 4px;
@@ -131,112 +131,112 @@
 	text-transform: none;
 	letter-spacing: normal;
 }
-#nhp-groups .nhp-logo-row .nhp-hint {
+#noholdpay-groups .noholdpay-logo-row .noholdpay-hint {
 	display: block;
 	margin-top: 4px;
 	font-size: 12px;
-	color: var(--nhp-muted);
+	color: var(--noholdpay-muted);
 }
 
 /* Coins header + count */
-#nhp-groups .nhp-coins-head {
+#noholdpay-groups .noholdpay-coins-head {
 	display: flex;
 	align-items: baseline;
 	justify-content: space-between;
 	margin: 4px 0 6px;
 }
-#nhp-groups .nhp-coins-head strong {
+#noholdpay-groups .noholdpay-coins-head strong {
 	font-size: 13px;
 }
-#nhp-groups .nhp-coins-count {
+#noholdpay-groups .noholdpay-coins-count {
 	font-size: 12px;
 	font-weight: 600;
-	color: var(--nhp-muted);
+	color: var(--noholdpay-muted);
 	background: #f0f0f1;
 	border-radius: 999px;
 	padding: 2px 10px;
 }
-#nhp-groups .nhp-group.has-coins .nhp-coins-count {
-	color: var(--nhp-accent);
-	background: var(--nhp-accent-soft);
+#noholdpay-groups .noholdpay-group.has-coins .noholdpay-coins-count {
+	color: var(--noholdpay-accent);
+	background: var(--noholdpay-accent-soft);
 }
 
 /* Search box */
-#nhp-groups .nhp-coin-searchwrap {
+#noholdpay-groups .noholdpay-coin-searchwrap {
 	margin-bottom: 8px;
 }
-#nhp-groups .nhp-coin-search {
+#noholdpay-groups .noholdpay-coin-search {
 	width: 100%;
 	padding: 7px 12px;
-	border: 1px solid var(--nhp-border);
+	border: 1px solid var(--noholdpay-border);
 	border-radius: 8px;
 }
-#nhp-groups .nhp-coin-search:focus {
-	border-color: var(--nhp-accent);
-	box-shadow: 0 0 0 1px var(--nhp-accent);
+#noholdpay-groups .noholdpay-coin-search:focus {
+	border-color: var(--noholdpay-accent);
+	box-shadow: 0 0 0 1px var(--noholdpay-accent);
 	outline: none;
 }
 
 /* Scroll area with chain sections */
-#nhp-groups .nhp-coin-scroll {
+#noholdpay-groups .noholdpay-coin-scroll {
 	max-height: 300px;
 	overflow: auto;
-	border: 1px solid var(--nhp-border);
+	border: 1px solid var(--noholdpay-border);
 	border-radius: 8px;
 	padding: 10px 12px;
 	background: #fdfdfd;
 }
-#nhp-groups .nhp-chain + .nhp-chain {
+#noholdpay-groups .noholdpay-chain + .noholdpay-chain {
 	margin-top: 12px;
 }
-#nhp-groups .nhp-chain-name {
+#noholdpay-groups .noholdpay-chain-name {
 	font-size: 11px;
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
-	color: var(--nhp-muted);
+	color: var(--noholdpay-muted);
 	margin-bottom: 6px;
 }
-#nhp-groups .nhp-chain-coins {
+#noholdpay-groups .noholdpay-chain-coins {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
 }
-#nhp-groups .nhp-coin-nomatch {
-	color: var(--nhp-muted);
+#noholdpay-groups .noholdpay-coin-nomatch {
+	color: var(--noholdpay-muted);
 	padding: 8px 2px;
 	font-style: italic;
 }
 
 /* Coin chip */
-#nhp-groups .nhp-chip {
+#noholdpay-groups .noholdpay-chip {
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
 	padding: 6px 12px 6px 8px;
-	border: 1px solid var(--nhp-border);
+	border: 1px solid var(--noholdpay-border);
 	border-radius: 999px;
 	background: #fff;
 	cursor: pointer;
 	line-height: 1.2;
 	transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
 }
-#nhp-groups .nhp-chip:hover {
+#noholdpay-groups .noholdpay-chip:hover {
 	border-color: #c3bcd0;
 	background: #fafafb;
 }
-#nhp-groups .nhp-chip.is-on {
-	border-color: var(--nhp-accent);
-	background: var(--nhp-accent-soft);
-	box-shadow: inset 0 0 0 1px var(--nhp-accent);
+#noholdpay-groups .noholdpay-chip.is-on {
+	border-color: var(--noholdpay-accent);
+	background: var(--noholdpay-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--noholdpay-accent);
 }
-#nhp-groups .nhp-chip:focus {
+#noholdpay-groups .noholdpay-chip:focus {
 	outline: none;
 	box-shadow: 0 0 0 2px rgba(127, 84, 179, 0.35);
 }
 
 /* Chip icon: monogram by default, real icon once loaded */
-#nhp-groups .nhp-chip-ic {
+#noholdpay-groups .noholdpay-chip-ic {
 	position: relative;
 	flex: 0 0 auto;
 	width: 22px;
@@ -249,14 +249,14 @@
 	justify-content: center;
 	overflow: hidden;
 }
-#nhp-groups .nhp-chip-mono {
+#noholdpay-groups .noholdpay-chip-mono {
 	font-size: 11px;
 	font-weight: 700;
 	line-height: 1;
 }
 /* Keep the img in layout (opacity, not display:none) so the browser actually
    fetches it. display:none + loading=lazy never loads → has-icon never set. */
-#nhp-groups .nhp-chip-img {
+#noholdpay-groups .noholdpay-chip-img {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -265,42 +265,42 @@
 	opacity: 0;
 	pointer-events: none;
 }
-#nhp-groups .nhp-chip-ic.has-icon {
+#noholdpay-groups .noholdpay-chip-ic.has-icon {
 	background: #fff;
 }
-#nhp-groups .nhp-chip-ic.has-icon .nhp-chip-mono {
+#noholdpay-groups .noholdpay-chip-ic.has-icon .noholdpay-chip-mono {
 	display: none;
 }
-#nhp-groups .nhp-chip-ic.has-icon .nhp-chip-img {
+#noholdpay-groups .noholdpay-chip-ic.has-icon .noholdpay-chip-img {
 	opacity: 1;
 }
 
 /* Chip text */
-#nhp-groups .nhp-chip-sym {
+#noholdpay-groups .noholdpay-chip-sym {
 	font-weight: 600;
 	font-size: 13px;
 	color: #1d2327;
 }
-#nhp-groups .nhp-chip-net {
+#noholdpay-groups .noholdpay-chip-net {
 	font-size: 11px;
-	color: var(--nhp-muted);
+	color: var(--noholdpay-muted);
 }
-#nhp-groups .nhp-chip.is-on .nhp-chip-sym {
-	color: var(--nhp-accent);
+#noholdpay-groups .noholdpay-chip.is-on .noholdpay-chip-sym {
+	color: var(--noholdpay-accent);
 }
 
 /* Saved-coins fallback shown when the catalogue could not load */
-#nhp-groups .nhp-coin-msg {
+#noholdpay-groups .noholdpay-coin-msg {
 	color: #b32d2e;
 }
-#nhp-groups .nhp-coin-saved {
+#noholdpay-groups .noholdpay-coin-saved {
 	margin-top: 4px;
 	font-size: 12px;
-	color: var(--nhp-muted);
+	color: var(--noholdpay-muted);
 }
 
 /* Footer: default coin, restrict, reorder */
-#nhp-groups .nhp-group-foot {
+#noholdpay-groups .noholdpay-group-foot {
 	display: flex;
 	align-items: center;
 	gap: 16px;
@@ -309,35 +309,35 @@
 	padding-top: 12px;
 	border-top: 1px solid #f0f0f1;
 }
-#nhp-groups .nhp-lbl-inline {
+#noholdpay-groups .noholdpay-lbl-inline {
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
 	margin: 0;
 }
-#nhp-groups .nhp-lbl-inline .nhp-default {
+#noholdpay-groups .noholdpay-lbl-inline .noholdpay-default {
 	margin-top: 0;
 }
-#nhp-groups .nhp-order {
+#noholdpay-groups .noholdpay-order {
 	margin-left: auto;
 	display: inline-flex;
 	gap: 4px;
 }
-#nhp-groups .nhp-order .button {
+#noholdpay-groups .noholdpay-order .button {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	padding: 0 6px;
 }
-#nhp-groups .nhp-order .dashicons {
+#noholdpay-groups .noholdpay-order .dashicons {
 	line-height: 28px;
 }
 
 @media (max-width: 782px) {
-	#nhp-groups .nhp-group-head {
+	#noholdpay-groups .noholdpay-group-head {
 		flex-wrap: wrap;
 	}
-	#nhp-groups .nhp-group-head .nhp-name {
+	#noholdpay-groups .noholdpay-group-head .noholdpay-name {
 		flex-basis: 100%;
 		order: 3;
 	}

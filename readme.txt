@@ -4,7 +4,7 @@ Tags: cryptocurrency, bitcoin, ethereum, payments, woocommerce
 Requires at least: 5.6
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -93,6 +93,9 @@ This means the NoHoldPay API declined to create the payment. Turn on Debug loggi
 
 == Changelog ==
 
+= 1.1.1 =
+* Renamed all internal function, class, constant, option, script handle, AJAX action, and nonce identifiers to use the full noholdpay prefix (WordPress.org plugin directory requires prefixes longer than four characters). No configuration changes are needed.
+
 = 1.1.0 =
 * Coin-group builder redesigned with a searchable, icon-based coin picker (coin logos bundled under assets/icons/).
 * Official NoHoldPay branding on the settings screen and the checkout method.
@@ -105,6 +108,9 @@ This means the NoHoldPay API declined to create the payment. Turn on Debug loggi
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.1 =
+Internal identifiers renamed to the full noholdpay prefix for WordPress.org directory compliance. No configuration changes are needed.
 
 = 1.1.0 =
 Adds branding, a redesigned coin picker, block-checkout fixes, and the required external-services disclosure. Recommended for all users.

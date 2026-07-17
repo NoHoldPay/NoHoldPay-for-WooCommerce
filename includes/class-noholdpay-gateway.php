@@ -4,7 +4,7 @@
  *
  * Holds every shared setting (API key, webhook secret, coin groups, order-status
  * mapping) and, when offered, is the "pay with any coin" method. The per-group
- * gateways (NHP_Group_Gateway) reuse this gateway's settings and its shared
+ * gateways (NoHoldPay_Group_Gateway) reuse this gateway's settings and its shared
  * payment-creation helper.
  */
 
@@ -12,15 +12,15 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-class NHP_Gateway extends WC_Payment_Gateway {
+class NoHoldPay_Gateway extends WC_Payment_Gateway {
 
 	public function __construct() {
-		$this->id                 = NHP_GATEWAY_ID;
+		$this->id                 = NOHOLDPAY_GATEWAY_ID;
 		$this->method_title       = __('NoHoldPay - Non-custodial crypto payments', 'noholdpay-non-custodial-crypto-payments');
 		$this->method_description = __('Accept cryptocurrencies with NoHoldPay. Funds settle directly to your own wallet. Group coins so each group appears as its own payment method.', 'noholdpay-non-custodial-crypto-payments');
 		$this->has_fields         = false;
 		// The official NoHoldPay mark shown next to the method name at checkout.
-		$this->icon               = NHP_MARK_URL;
+		$this->icon               = NOHOLDPAY_MARK_URL;
 		// Non-custodial: refunds are issued on-chain by the merchant, so no
 		// automated 'refunds' support (the webhook reflects a refund as a status).
 		$this->supports           = array('products');
@@ -64,10 +64,10 @@ class NHP_Gateway extends WC_Payment_Gateway {
 	 */
 	public static function brand_header() {
 		$links = array(
-			array(__('Quickstart', 'noholdpay-non-custodial-crypto-payments'), NHP_DOCS_URL . '/docs/quickstart'),
-			array(__('API keys', 'noholdpay-non-custodial-crypto-payments'), NHP_DOCS_URL . '/docs/api-keys'),
-			array(__('Webhooks', 'noholdpay-non-custodial-crypto-payments'), NHP_DOCS_URL . '/docs/webhooks'),
-			array(__('All documentation', 'noholdpay-non-custodial-crypto-payments'), NHP_DOCS_URL),
+			array(__('Quickstart', 'noholdpay-non-custodial-crypto-payments'), NOHOLDPAY_DOCS_URL . '/docs/quickstart'),
+			array(__('API keys', 'noholdpay-non-custodial-crypto-payments'), NOHOLDPAY_DOCS_URL . '/docs/api-keys'),
+			array(__('Webhooks', 'noholdpay-non-custodial-crypto-payments'), NOHOLDPAY_DOCS_URL . '/docs/webhooks'),
+			array(__('All documentation', 'noholdpay-non-custodial-crypto-payments'), NOHOLDPAY_DOCS_URL),
 		);
 
 		$parts = array();
@@ -76,7 +76,7 @@ class NHP_Gateway extends WC_Payment_Gateway {
 		}
 
 		$html  = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between;background:#fff;border:1px solid #dcdcde;border-radius:10px;padding:14px 18px;margin:6px 0 18px;max-width:900px;">';
-		$html .= '<img src="' . esc_url(NHP_LOGO_URL) . '" alt="' . esc_attr__('NoHoldPay', 'noholdpay-non-custodial-crypto-payments') . '" style="height:32px;width:auto;" />';
+		$html .= '<img src="' . esc_url(NOHOLDPAY_LOGO_URL) . '" alt="' . esc_attr__('NoHoldPay', 'noholdpay-non-custodial-crypto-payments') . '" style="height:32px;width:auto;" />';
 		$html .= '<div style="font-size:13px;line-height:1.6;">';
 		$html .= '<span style="color:#646970;margin-right:8px;">' . esc_html__('Documentation', 'noholdpay-non-custodial-crypto-payments') . '</span>';
 		$html .= implode(' <span style="color:#c3c4c7;">&middot;</span> ', $parts);
@@ -123,7 +123,7 @@ class NHP_Gateway extends WC_Payment_Gateway {
 				'title'       => __('API Base URL', 'noholdpay-non-custodial-crypto-payments'),
 				'type'        => 'text',
 				'description' => __('Leave as the default unless you run a self-hosted NoHoldPay instance.', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => NHP_API::DEFAULT_API_URL,
+				'default'     => NoHoldPay_API::DEFAULT_API_URL,
 				'desc_tip'    => true,
 			),
 			'webhook_secret' => array(
@@ -207,10 +207,10 @@ class NHP_Gateway extends WC_Payment_Gateway {
 	 * @return bool
 	 */
 	public static function availability_ok() {
-		if (NHP_API::get_api_key() === '') {
+		if (NoHoldPay_API::get_api_key() === '') {
 			return false;
 		}
-		$min = (float) NHP_API::get_setting('min_amount', 0);
+		$min = (float) NoHoldPay_API::get_setting('min_amount', 0);
 		if ($min > 0 && function_exists('WC') && WC()->cart) {
 			$total = (float) WC()->cart->get_total('edit');
 			if ($total > 0 && $total < $min) {
@@ -272,14 +272,14 @@ class NHP_Gateway extends WC_Payment_Gateway {
 		// order; only the automatic redirect-back is skipped.
 		$success_url = $order->get_checkout_order_received_url();
 		$cancel_url  = wc_get_checkout_url();
-		if (NHP_API::is_public_url($success_url)) {
+		if (NoHoldPay_API::is_public_url($success_url)) {
 			$payload['success_url'] = $success_url;
 		}
-		if (NHP_API::is_public_url($cancel_url)) {
+		if (NoHoldPay_API::is_public_url($cancel_url)) {
 			$payload['cancel_url'] = $cancel_url;
 		}
 		if (empty($payload['success_url'])) {
-			NHP_API::log('info', 'Order ' . $order_id . ': success_url ' . $success_url . ' is not a public URL; omitting it (local/private host).');
+			NoHoldPay_API::log('info', 'Order ' . $order_id . ': success_url ' . $success_url . ' is not a public URL; omitting it (local/private host).');
 		}
 
 		if ($order->get_billing_email()) {
@@ -289,7 +289,7 @@ class NHP_Gateway extends WC_Payment_Gateway {
 		// Restrict the hosted checkout to the selected group's coins. The coin
 		// list comes only from merchant config, never buyer input.
 		if ($group && !empty($group['tokens'])) {
-			$payload['accepted_tokens'] = NHP_Groups::order_tokens($group);
+			$payload['accepted_tokens'] = NoHoldPay_Groups::order_tokens($group);
 			if (!isset($group['restrict']) || !empty($group['restrict'])) {
 				$payload['restrict_to_accepted'] = true;
 			}
@@ -297,9 +297,9 @@ class NHP_Gateway extends WC_Payment_Gateway {
 			// No single group (base method): when "any coin" is disabled but groups
 			// exist, keep the coin restriction in force by restricting to the union
 			// of all group coins.
-			$show_all = (NHP_API::get_setting('show_all_coins', 'yes') !== 'no');
+			$show_all = (NoHoldPay_API::get_setting('show_all_coins', 'yes') !== 'no');
 			if (!$show_all) {
-				$union = NHP_Groups::union_tokens();
+				$union = NoHoldPay_Groups::union_tokens();
 				if ($union) {
 					$payload['accepted_tokens'] = $union;
 					$payload['restrict_to_accepted'] = true;
@@ -307,22 +307,22 @@ class NHP_Gateway extends WC_Payment_Gateway {
 			}
 		}
 
-		$result = NHP_API::create_payment($payload);
+		$result = NoHoldPay_API::create_payment($payload);
 
 		// Retry once with a unique suffix if this order already spawned a payment.
 		if (!$result['ok'] && $result['code'] === 'ORDER_ID_CONFLICT') {
 			$payload['order_id'] = $order_id . '-' . substr(md5(uniqid('', true)), 0, 8);
-			$result = NHP_API::create_payment($payload);
+			$result = NoHoldPay_API::create_payment($payload);
 		}
 
 		if (!$result['ok'] || empty($result['data']['checkout_url'])) {
-			NHP_API::log('error', 'Create payment failed for order ' . $order_id . ': ' . $result['code'] . ' ' . $result['message']);
+			NoHoldPay_API::log('error', 'Create payment failed for order ' . $order_id . ': ' . $result['code'] . ' ' . $result['message']);
 			$notice = __('We could not start the crypto checkout. Please try again or choose another payment method.', 'noholdpay-non-custodial-crypto-payments');
 			// With Debug logging on, surface the exact reason (the same line is
 			// written to WooCommerce > Status > Logs, source noholdpay) so the
 			// merchant can diagnose without opening the log. Keep it off in
 			// production so buyers never see an internal code.
-			if (NHP_API::get_setting('debug', 'no') === 'yes' && $result['code'] !== '') {
+			if (NoHoldPay_API::get_setting('debug', 'no') === 'yes' && $result['code'] !== '') {
 				$notice .= ' [' . esc_html($result['code']) . ': ' . esc_html($result['message']) . ']';
 			}
 			wc_add_notice($notice, 'error');
@@ -331,7 +331,7 @@ class NHP_Gateway extends WC_Payment_Gateway {
 
 		$payment = $result['data'];
 
-		$pending_status = NHP_API::get_setting('status_pending', 'on-hold');
+		$pending_status = NoHoldPay_API::get_setting('status_pending', 'on-hold');
 		$order->update_status(
 			$pending_status,
 			sprintf(
@@ -340,10 +340,10 @@ class NHP_Gateway extends WC_Payment_Gateway {
 				$payment['id']
 			)
 		);
-		$order->update_meta_data('_nhp_payment_id', $payment['id']);
+		$order->update_meta_data('_noholdpay_payment_id', $payment['id']);
 		$order->save();
 
-		NHP_API::log('info', 'Created payment ' . $payment['id'] . ' for order ' . $order_id . ' (' . $amount . ' ' . $currency . ').');
+		NoHoldPay_API::log('info', 'Created payment ' . $payment['id'] . ' for order ' . $order_id . ' (' . $amount . ' ' . $currency . ').');
 
 		return array(
 			'result'   => 'success',
@@ -374,9 +374,9 @@ class NHP_Gateway extends WC_Payment_Gateway {
 		<tr valign="top">
 			<th scope="row" class="titledesc"><?php echo esc_html__('Groups', 'noholdpay-non-custodial-crypto-payments'); ?></th>
 			<td class="forminp">
-				<input type="hidden" id="nhp-token-groups" name="<?php echo esc_attr($field_key); ?>" value="<?php echo esc_attr($value); ?>" />
-				<div id="nhp-groups"></div>
-				<p><button type="button" id="nhp-add-group" class="button"><?php echo esc_html__('Add group', 'noholdpay-non-custodial-crypto-payments'); ?></button></p>
+				<input type="hidden" id="noholdpay-token-groups" name="<?php echo esc_attr($field_key); ?>" value="<?php echo esc_attr($value); ?>" />
+				<div id="noholdpay-groups"></div>
+				<p><button type="button" id="noholdpay-add-group" class="button"><?php echo esc_html__('Add group', 'noholdpay-non-custodial-crypto-payments'); ?></button></p>
 			</td>
 		</tr>
 		<?php
@@ -392,6 +392,6 @@ class NHP_Gateway extends WC_Payment_Gateway {
 	 * @return string
 	 */
 	public function validate_coin_groups_field($key, $value) {
-		return NHP_Groups::sanitize(wp_unslash($value));
+		return NoHoldPay_Groups::sanitize(wp_unslash($value));
 	}
 }

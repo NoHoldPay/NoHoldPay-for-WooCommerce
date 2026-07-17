@@ -12,7 +12,43 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-class NHP_Webhook {
+class NoHoldPay_Webhook {
+
+	/**
+	 * Create the webhook de-duplication table. Idempotent (dbDelta), safe to call
+	 * on activation and on version upgrades.
+	 *
+	 * @return void
+	 */
+	public static function install_table() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'noholdpay_webhook_delivery';
+		$charset_collate = $wpdb->get_charset_collate();
+
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		dbDelta("CREATE TABLE $table (
+			delivery_id VARCHAR(191) NOT NULL,
+			event VARCHAR(64) NOT NULL DEFAULT '',
+			order_id BIGINT(20) NOT NULL DEFAULT 0,
+			date_added DATETIME NOT NULL,
+			PRIMARY KEY  (delivery_id)
+		) $charset_collate;");
+	}
+
+	/**
+	 * Ensure the de-duplication table exists after a plugin update that did not
+	 * re-run the activation hook (for example an in-place upload over an active
+	 * plugin). A no-op once the stored schema version matches the plugin version.
+	 *
+	 * @return void
+	 */
+	public static function maybe_install() {
+		if (get_option('noholdpay_db_version') === NOHOLDPAY_VERSION) {
+			return;
+		}
+		self::install_table();
+		update_option('noholdpay_db_version', NOHOLDPAY_VERSION);
+	}
 
 	public static function init() {
 		add_action('rest_api_init', function () {
@@ -44,17 +80,17 @@ class NHP_Webhook {
 		}
 
 		$signature = (string) $request->get_header('x-webhook-signature');
-		$secret = NHP_API::get_webhook_secret();
+		$secret = NoHoldPay_API::get_webhook_secret();
 
 		if ($secret === '') {
-			NHP_API::log('error', 'Webhook received but no signing secret is configured.');
+			NoHoldPay_API::log('error', 'Webhook received but no signing secret is configured.');
 			return new WP_REST_Response('webhook secret not configured', 500);
 		}
 
-		$reason = NHP_API::webhook_failure_reason($raw, $signature, $secret);
+		$reason = NoHoldPay_API::webhook_failure_reason($raw, $signature, $secret);
 		if ($reason !== '') {
 			$detail = 'signature header ' . ($signature === '' ? 'MISSING' : 'present') . ', body ' . strlen($raw) . ' bytes';
-			NHP_API::log('warn', 'Webhook rejected (' . $reason . '); ' . $detail . '.');
+			NoHoldPay_API::log('warn', 'Webhook rejected (' . $reason . '); ' . $detail . '.');
 			// Reason first so it survives snippet truncation in the dashboard.
 			return new WP_REST_Response($reason . ' (invalid signature)', 401);
 		}
@@ -71,7 +107,7 @@ class NHP_Webhook {
 		$status      = isset($data['status']) ? (string) $data['status'] : '';
 
 		if ($order_ref === '') {
-			NHP_API::log('info', 'Webhook ' . $event . ' (' . $delivery_id . ') has no order_id; ignoring.');
+			NoHoldPay_API::log('info', 'Webhook ' . $event . ' (' . $delivery_id . ') has no order_id; ignoring.');
 			return new WP_REST_Response('ignored', 200);
 		}
 
@@ -79,7 +115,7 @@ class NHP_Webhook {
 
 		// Fast path: retried deliveries are handled once.
 		if (self::delivery_processed($delivery_id)) {
-			NHP_API::log('info', 'Duplicate webhook delivery ' . $delivery_id . ' for order ' . $order_id . '; already processed.');
+			NoHoldPay_API::log('info', 'Duplicate webhook delivery ' . $delivery_id . ' for order ' . $order_id . '; already processed.');
 			return new WP_REST_Response('duplicate', 200);
 		}
 
@@ -88,7 +124,7 @@ class NHP_Webhook {
 		if ($status === 'confirmed') {
 			$pre = wc_get_order($order_id);
 			if (!$pre) {
-				NHP_API::log('warn', 'Webhook ' . $event . ' for unknown order ' . $order_id . ' (ref ' . $order_ref . ').');
+				NoHoldPay_API::log('warn', 'Webhook ' . $event . ' for unknown order ' . $order_id . ' (ref ' . $order_ref . ').');
 				return new WP_REST_Response('unknown order', 200);
 			}
 			$verdict = self::verify_confirmed_payment($pre, $data);
@@ -97,7 +133,7 @@ class NHP_Webhook {
 		// Serialize per-order processing so concurrent/duplicate deliveries cannot
 		// race the dedup check and double-fulfil.
 		if (!self::acquire_lock($order_id)) {
-			NHP_API::log('warn', 'Order ' . $order_id . ' webhook lock busy; asking for retry.');
+			NoHoldPay_API::log('warn', 'Order ' . $order_id . ' webhook lock busy; asking for retry.');
 			return new WP_REST_Response('busy, retry', 503);
 		}
 
@@ -107,10 +143,10 @@ class NHP_Webhook {
 		$order = wc_get_order($order_id);
 
 		if (!$order) {
-			NHP_API::log('warn', 'Webhook ' . $event . ' for unknown order ' . $order_id . ' (ref ' . $order_ref . ').');
+			NoHoldPay_API::log('warn', 'Webhook ' . $event . ' for unknown order ' . $order_id . ' (ref ' . $order_ref . ').');
 			$msg = 'unknown order';
 		} elseif (self::delivery_processed($delivery_id)) {
-			NHP_API::log('info', 'Duplicate webhook delivery ' . $delivery_id . ' for order ' . $order_id . '; already processed.');
+			NoHoldPay_API::log('info', 'Duplicate webhook delivery ' . $delivery_id . ' for order ' . $order_id . '; already processed.');
 			$msg = 'duplicate';
 		} else {
 			if (self::apply_status($order, $event, $status, $data, $verdict)) {
@@ -135,10 +171,10 @@ class NHP_Webhook {
 	private static function apply_status($order, $event, $status, $data, $verdict) {
 		$order_id = $order->get_id();
 
-		$paid      = NHP_API::get_setting('status_confirmed', 'processing');
-		$pending   = NHP_API::get_setting('status_pending', 'on-hold');
-		$failed    = NHP_API::get_setting('status_failed', 'cancelled');
-		$refunded  = NHP_API::get_setting('status_refunded', 'refunded');
+		$paid      = NoHoldPay_API::get_setting('status_confirmed', 'processing');
+		$pending   = NoHoldPay_API::get_setting('status_pending', 'on-hold');
+		$failed    = NoHoldPay_API::get_setting('status_failed', 'cancelled');
+		$refunded  = NoHoldPay_API::get_setting('status_refunded', 'refunded');
 
 		$target = '';
 		switch ($status) {
@@ -170,7 +206,7 @@ class NHP_Webhook {
 				$target = $pending;
 				break;
 			default:
-				NHP_API::log('info', 'Webhook ' . $event . ' status "' . $status . '" for order ' . $order_id . ' has no mapping; ignoring.');
+				NoHoldPay_API::log('info', 'Webhook ' . $event . ' status "' . $status . '" for order ' . $order_id . ' has no mapping; ignoring.');
 				return true;
 		}
 
@@ -184,14 +220,14 @@ class NHP_Webhook {
 			$is_refund_onward = ($status === 'refunded' && $current !== $refunded);
 			if (!$is_refund_onward) {
 				$order->add_order_note(self::build_comment($status, $data));
-				NHP_API::log('warn', 'Settled order ' . $order_id . ' received "' . $status . '"; status kept at ' . $current . ', recorded a note.');
+				NoHoldPay_API::log('warn', 'Settled order ' . $order_id . ' received "' . $status . '"; status kept at ' . $current . ', recorded a note.');
 				return true;
 			}
 		}
 
 		// Idempotency: repeated deliveries that map to the current status are no-ops.
 		if ($target === $current && $status !== 'refund_requested') {
-			NHP_API::log('info', 'Order ' . $order_id . ' already at status ' . $current . ' for "' . $status . '"; no change.');
+			NoHoldPay_API::log('info', 'Order ' . $order_id . ' already at status ' . $current . ' for "' . $status . '"; no change.');
 			return true;
 		}
 
@@ -200,7 +236,7 @@ class NHP_Webhook {
 			$payment_ref = isset($data['payment_id']) ? $data['payment_id'] : '?';
 
 			if ($verdict === 'transient') {
-				NHP_API::log('warn', 'Order ' . $order_id . ': confirmed webhook could not be re-verified yet; will retry.');
+				NoHoldPay_API::log('warn', 'Order ' . $order_id . ': confirmed webhook could not be re-verified yet; will retry.');
 				return false;
 			}
 			if ($verdict === 'config') {
@@ -209,7 +245,7 @@ class NHP_Webhook {
 					__('NoHoldPay reported this payment confirmed, but it could not be independently re-verified (check the API key and its mode). The order was NOT marked paid. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
 					$payment_ref
 				));
-				NHP_API::log('error', 'Order ' . $order_id . ': confirmed webhook could not be re-verified; NOT fulfilled, manual review required.');
+				NoHoldPay_API::log('error', 'Order ' . $order_id . ': confirmed webhook could not be re-verified; NOT fulfilled, manual review required.');
 				return true;
 			}
 			if ($verdict !== 'ok') {
@@ -218,7 +254,7 @@ class NHP_Webhook {
 					__('NoHoldPay reported this payment confirmed, but server-side re-verification of the amount/currency/order did not match. The order was NOT marked paid. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
 					$payment_ref
 				));
-				NHP_API::log('error', 'Order ' . $order_id . ': confirmed webhook FAILED re-verification (' . $verdict . '); NOT fulfilled.');
+				NoHoldPay_API::log('error', 'Order ' . $order_id . ': confirmed webhook FAILED re-verification (' . $verdict . '); NOT fulfilled.');
 				return true;
 			}
 
@@ -234,7 +270,7 @@ class NHP_Webhook {
 			if ($order->get_status() !== $paid) {
 				$order->update_status($paid, self::build_comment($status, $data));
 			}
-			NHP_API::log('info', 'Order ' . $order_id . ' marked paid from event ' . $event . '.');
+			NoHoldPay_API::log('info', 'Order ' . $order_id . ' marked paid from event ' . $event . '.');
 			return true;
 		}
 
@@ -244,7 +280,7 @@ class NHP_Webhook {
 		}
 
 		$order->update_status($target, self::build_comment($status, $data));
-		NHP_API::log('info', 'Order ' . $order_id . ' -> status ' . $target . ' from event ' . $event . ' (' . $status . ').');
+		NoHoldPay_API::log('info', 'Order ' . $order_id . ' -> status ' . $target . ' from event ' . $event . ' (' . $status . ').');
 		return true;
 	}
 
@@ -259,7 +295,7 @@ class NHP_Webhook {
 			return 'config';
 		}
 
-		$res = NHP_API::get_payment($payment_id);
+		$res = NoHoldPay_API::get_payment($payment_id);
 		if (!$res['ok'] || !is_array($res['data'])) {
 			return self::classify_verify_failure($res);
 		}
@@ -335,12 +371,13 @@ class NHP_Webhook {
 
 	private static function build_comment($status, $data) {
 		$parts = array(sprintf(/* translators: %s: status */ __('NoHoldPay status: %s', 'noholdpay-non-custodial-crypto-payments'), $status));
-		if (!empty($data['payment_id']))              { $parts[] = 'Payment: ' . $data['payment_id']; }
-		if (!empty($data['tx_hash']))                 { $parts[] = 'Tx: ' . $data['tx_hash']; }
-		if (!empty($data['coin_symbol']) && !empty($data['chain_id'])) { $parts[] = $data['coin_symbol'] . ' on ' . $data['chain_id']; }
-		if (!empty($data['display_amount_received'])) { $parts[] = 'Received: ' . $data['display_amount_received']; }
-		if (!empty($data['display_shortfall']))       { $parts[] = 'Shortfall: ' . $data['display_shortfall']; }
-		if (!empty($data['refund_tx_hash']))          { $parts[] = 'Refund tx: ' . $data['refund_tx_hash']; }
+		if (!empty($data['payment_id']))              { $parts[] = __('Payment:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $data['payment_id']; }
+		if (!empty($data['tx_hash']))                 { $parts[] = __('Tx:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $data['tx_hash']; }
+		/* translators: 1: coin symbol (for example USDC), 2: chain id (for example ETH) */
+		if (!empty($data['coin_symbol']) && !empty($data['chain_id'])) { $parts[] = sprintf(__('%1$s on %2$s', 'noholdpay-non-custodial-crypto-payments'), $data['coin_symbol'], $data['chain_id']); }
+		if (!empty($data['display_amount_received'])) { $parts[] = __('Received:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $data['display_amount_received']; }
+		if (!empty($data['display_shortfall']))       { $parts[] = __('Shortfall:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $data['display_shortfall']; }
+		if (!empty($data['refund_tx_hash']))          { $parts[] = __('Refund tx:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $data['refund_tx_hash']; }
 		return implode("\n", $parts);
 	}
 
@@ -350,7 +387,7 @@ class NHP_Webhook {
 
 	private static function acquire_lock($order_id) {
 		global $wpdb;
-		$name = 'nhp_order_' . (int) $order_id;
+		$name = 'noholdpay_order_' . (int) $order_id;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; not cacheable.
 		$got = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 10)', $name));
 		return ((string) $got === '1');
@@ -358,7 +395,7 @@ class NHP_Webhook {
 
 	private static function release_lock($order_id) {
 		global $wpdb;
-		$name = 'nhp_order_' . (int) $order_id;
+		$name = 'noholdpay_order_' . (int) $order_id;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; not cacheable.
 		$wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $name));
 	}
@@ -368,7 +405,7 @@ class NHP_Webhook {
 			return false;
 		}
 		global $wpdb;
-		$table = esc_sql($wpdb->prefix . 'nhp_webhook_delivery');
+		$table = esc_sql($wpdb->prefix . 'noholdpay_webhook_delivery');
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifier from $wpdb->prefix + fixed suffix; value is prepared.
 		$found = $wpdb->get_var($wpdb->prepare("SELECT 1 FROM `{$table}` WHERE delivery_id = %s LIMIT 1", $delivery_id));
 		return (bool) $found;
@@ -379,7 +416,7 @@ class NHP_Webhook {
 			return;
 		}
 		global $wpdb;
-		$table = esc_sql($wpdb->prefix . 'nhp_webhook_delivery');
+		$table = esc_sql($wpdb->prefix . 'noholdpay_webhook_delivery');
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifier from $wpdb->prefix + fixed suffix; values are prepared.
 		$wpdb->query($wpdb->prepare("INSERT IGNORE INTO `{$table}` (delivery_id, event, order_id, date_added) VALUES (%s, %s, %d, %s)", $delivery_id, $event, (int) $order_id, current_time('mysql', true)));
 	}

@@ -2,7 +2,7 @@
 ( function () {
 	'use strict';
 
-	var data = window.nhpBlocksData || { methods: [] };
+	var data = window.noholdpayBlocksData || { methods: [] };
 	var wc = window.wc || {};
 	var registry = wc.wcBlocksRegistry;
 	var el = window.wp && window.wp.element;
