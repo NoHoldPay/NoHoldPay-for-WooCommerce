@@ -1,0 +1,386 @@
+<?php
+/**
+ * Signed webhook (IPN) endpoint that advances WooCommerce orders.
+ *
+ * REST: POST /wp-json/noholdpay/v1/webhook. Public but HMAC-verified. Mirrors the
+ * OpenCart plugin's hardening: verify-with-reason, delivery de-duplication, an
+ * independent amount/currency/order re-verification before marking paid, a
+ * per-order lock, and a settled-order demotion guard.
+ */
+
+if (!defined('ABSPATH')) {
+	exit;
+}
+
+class NHP_Webhook {
+
+	public static function init() {
+		add_action('rest_api_init', function () {
+			register_rest_route('noholdpay/v1', '/webhook', array(
+				'methods'             => 'POST',
+				'callback'            => array(__CLASS__, 'handle'),
+				'permission_callback' => '__return_true',
+			));
+			// A plain GET is a health/build check.
+			register_rest_route('noholdpay/v1', '/webhook', array(
+				'methods'             => 'GET',
+				'callback'            => function () {
+					return new WP_REST_Response('NoHoldPay webhook endpoint alive (build: reason-in-body).', 200);
+				},
+				'permission_callback' => '__return_true',
+			));
+		});
+	}
+
+	/**
+	 * @param WP_REST_Request $request
+	 * @return WP_REST_Response
+	 */
+	public static function handle($request) {
+		$raw = $request->get_body();
+
+		if (strlen($raw) > 262144) {
+			return new WP_REST_Response('payload too large', 400);
+		}
+
+		$signature = (string) $request->get_header('x-webhook-signature');
+		$secret = NHP_API::get_webhook_secret();
+
+		if ($secret === '') {
+			NHP_API::log('error', 'Webhook received but no signing secret is configured.');
+			return new WP_REST_Response('webhook secret not configured', 500);
+		}
+
+		$reason = NHP_API::webhook_failure_reason($raw, $signature, $secret);
+		if ($reason !== '') {
+			$detail = 'signature header ' . ($signature === '' ? 'MISSING' : 'present') . ', body ' . strlen($raw) . ' bytes';
+			NHP_API::log('warn', 'Webhook rejected (' . $reason . '); ' . $detail . '.');
+			// Reason first so it survives snippet truncation in the dashboard.
+			return new WP_REST_Response($reason . ' (invalid signature)', 401);
+		}
+
+		$body = json_decode($raw, true);
+		if (!is_array($body)) {
+			return new WP_REST_Response('invalid body', 400);
+		}
+
+		$event       = isset($body['event']) ? $body['event'] : '';
+		$delivery_id = isset($body['id']) ? $body['id'] : '';
+		$data        = (isset($body['data']) && is_array($body['data'])) ? $body['data'] : array();
+		$order_ref   = isset($data['order_id']) ? (string) $data['order_id'] : '';
+		$status      = isset($data['status']) ? (string) $data['status'] : '';
+
+		if ($order_ref === '') {
+			NHP_API::log('info', 'Webhook ' . $event . ' (' . $delivery_id . ') has no order_id; ignoring.');
+			return new WP_REST_Response('ignored', 200);
+		}
+
+		$order_id = (int) $order_ref; // WC order id is the leading integer of order_ref.
+
+		// Fast path: retried deliveries are handled once.
+		if (self::delivery_processed($delivery_id)) {
+			NHP_API::log('info', 'Duplicate webhook delivery ' . $delivery_id . ' for order ' . $order_id . '; already processed.');
+			return new WP_REST_Response('duplicate', 200);
+		}
+
+		// Run the independent re-verification (a network call) OUTSIDE the lock.
+		$verdict = '';
+		if ($status === 'confirmed') {
+			$pre = wc_get_order($order_id);
+			if (!$pre) {
+				NHP_API::log('warn', 'Webhook ' . $event . ' for unknown order ' . $order_id . ' (ref ' . $order_ref . ').');
+				return new WP_REST_Response('unknown order', 200);
+			}
+			$verdict = self::verify_confirmed_payment($pre, $data);
+		}
+
+		// Serialize per-order processing so concurrent/duplicate deliveries cannot
+		// race the dedup check and double-fulfil.
+		if (!self::acquire_lock($order_id)) {
+			NHP_API::log('warn', 'Order ' . $order_id . ' webhook lock busy; asking for retry.');
+			return new WP_REST_Response('busy, retry', 503);
+		}
+
+		$http = 200;
+		$msg  = 'ok';
+
+		$order = wc_get_order($order_id);
+
+		if (!$order) {
+			NHP_API::log('warn', 'Webhook ' . $event . ' for unknown order ' . $order_id . ' (ref ' . $order_ref . ').');
+			$msg = 'unknown order';
+		} elseif (self::delivery_processed($delivery_id)) {
+			NHP_API::log('info', 'Duplicate webhook delivery ' . $delivery_id . ' for order ' . $order_id . '; already processed.');
+			$msg = 'duplicate';
+		} else {
+			if (self::apply_status($order, $event, $status, $data, $verdict)) {
+				self::record_delivery($delivery_id, $event, $order_id);
+			} else {
+				$http = 503;
+				$msg  = 'verification pending, retry';
+			}
+		}
+
+		self::release_lock($order_id);
+		return new WP_REST_Response($msg, $http);
+	}
+
+	/**
+	 * Map a payment status to a WooCommerce order status and apply it, guarding
+	 * against stale/out-of-order events that arrive after the order has settled.
+	 *
+	 * @return bool True when handled; false on a transient re-verification failure
+	 *              (do not record; answer non-2xx so NoHoldPay retries).
+	 */
+	private static function apply_status($order, $event, $status, $data, $verdict) {
+		$order_id = $order->get_id();
+
+		$paid      = NHP_API::get_setting('status_confirmed', 'processing');
+		$pending   = NHP_API::get_setting('status_pending', 'on-hold');
+		$failed    = NHP_API::get_setting('status_failed', 'cancelled');
+		$refunded  = NHP_API::get_setting('status_refunded', 'refunded');
+
+		$target = '';
+		switch ($status) {
+			case 'confirmed':
+				$target = $paid;
+				break;
+			case 'underpaid':
+				$target = $pending;
+				break;
+			case 'expired_underpaid':
+				$target = $failed;
+				break;
+			case 'refunded':
+				$target = $refunded;
+				break;
+			case 'refund_requested':
+				$target = $order->get_status(); // note only
+				break;
+			case 'cancelled':
+			case 'expired':
+			case 'expired_reorged':
+			case 'failed':
+				$target = $failed;
+				break;
+			case 'pending':
+			case 'awaiting_payment':
+			case 'payment_detected':
+			case 'confirming':
+				$target = $pending;
+				break;
+			default:
+				NHP_API::log('info', 'Webhook ' . $event . ' status "' . $status . '" for order ' . $order_id . ' has no mapping; ignoring.');
+				return true;
+		}
+
+		$current = $order->get_status();
+
+		// A settled order (paid or refunded) must never be silently demoted by a
+		// negative or stale event. Only confirmed -> refunded is a legal onward
+		// move; anything else is recorded as a note at the current status.
+		$settled = ($order->is_paid() || $current === $paid || $current === $refunded);
+		if ($settled) {
+			$is_refund_onward = ($status === 'refunded' && $current !== $refunded);
+			if (!$is_refund_onward) {
+				$order->add_order_note(self::build_comment($status, $data));
+				NHP_API::log('warn', 'Settled order ' . $order_id . ' received "' . $status . '"; status kept at ' . $current . ', recorded a note.');
+				return true;
+			}
+		}
+
+		// Idempotency: repeated deliveries that map to the current status are no-ops.
+		if ($target === $current && $status !== 'refund_requested') {
+			NHP_API::log('info', 'Order ' . $order_id . ' already at status ' . $current . ' for "' . $status . '"; no change.');
+			return true;
+		}
+
+		// Second, independent verification before fulfilment.
+		if ($status === 'confirmed' && $target === $paid) {
+			$payment_ref = isset($data['payment_id']) ? $data['payment_id'] : '?';
+
+			if ($verdict === 'transient') {
+				NHP_API::log('warn', 'Order ' . $order_id . ': confirmed webhook could not be re-verified yet; will retry.');
+				return false;
+			}
+			if ($verdict === 'config') {
+				$order->add_order_note(sprintf(
+					/* translators: %s: payment id */
+					__('NoHoldPay reported this payment confirmed, but it could not be independently re-verified (check the API key and its mode). The order was NOT marked paid. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
+					$payment_ref
+				));
+				NHP_API::log('error', 'Order ' . $order_id . ': confirmed webhook could not be re-verified; NOT fulfilled, manual review required.');
+				return true;
+			}
+			if ($verdict !== 'ok') {
+				$order->add_order_note(sprintf(
+					/* translators: %s: payment id */
+					__('NoHoldPay reported this payment confirmed, but server-side re-verification of the amount/currency/order did not match. The order was NOT marked paid. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
+					$payment_ref
+				));
+				NHP_API::log('error', 'Order ' . $order_id . ': confirmed webhook FAILED re-verification (' . $verdict . '); NOT fulfilled.');
+				return true;
+			}
+
+			// Verified: mark paid via payment_complete so WooCommerce runs its
+			// paid-order side effects. Use the on-chain hash as the transaction id
+			// (falls back to the payment id) so it is not overwritten; the payment
+			// id is already stored in order meta. payment_complete() sets
+			// processing/completed by cart type, so honour an explicit paid-status
+			// choice that differs.
+			$txid = !empty($data['tx_hash']) ? $data['tx_hash'] : (isset($data['payment_id']) ? $data['payment_id'] : '');
+			$order->payment_complete($txid);
+			$order->add_order_note(self::build_comment($status, $data));
+			if ($order->get_status() !== $paid) {
+				$order->update_status($paid, self::build_comment($status, $data));
+			}
+			NHP_API::log('info', 'Order ' . $order_id . ' marked paid from event ' . $event . '.');
+			return true;
+		}
+
+		if ($status === 'refund_requested') {
+			$order->add_order_note(self::build_comment($status, $data));
+			return true;
+		}
+
+		$order->update_status($target, self::build_comment($status, $data));
+		NHP_API::log('info', 'Order ' . $order_id . ' -> status ' . $target . ' from event ' . $event . ' (' . $status . ').');
+		return true;
+	}
+
+	/**
+	 * Independent re-verification of a confirmed webhook before fulfilment.
+	 *
+	 * @return string ok|mismatch|transient|config
+	 */
+	private static function verify_confirmed_payment($order, $data) {
+		$payment_id = isset($data['payment_id']) ? (string) $data['payment_id'] : '';
+		if ($payment_id === '') {
+			return 'config';
+		}
+
+		$res = NHP_API::get_payment($payment_id);
+		if (!$res['ok'] || !is_array($res['data'])) {
+			return self::classify_verify_failure($res);
+		}
+
+		$p = $res['data'];
+
+		$p_order_ref = isset($p['order_id']) ? (string) $p['order_id'] : '';
+		if ((int) $p_order_ref !== (int) $order->get_id()) {
+			return 'mismatch';
+		}
+
+		$p_status = isset($p['status']) ? (string) $p['status'] : '';
+		if ($p_status !== 'confirmed') {
+			$in_progress = array('pending', 'awaiting_payment', 'payment_detected', 'confirming');
+			return in_array($p_status, $in_progress, true) ? 'transient' : 'mismatch';
+		}
+
+		$p_currency = isset($p['fiat_currency']) ? (string) $p['fiat_currency'] : '';
+		if (strcasecmp($p_currency, (string) $order->get_currency()) !== 0) {
+			return 'mismatch';
+		}
+
+		$expected = wc_format_decimal($order->get_total(), wc_get_price_decimals());
+		$p_amount = isset($p['fiat_amount']) ? (string) $p['fiat_amount'] : '0';
+		if (self::fiat_cmp($p_amount, (string) $expected) < 0) {
+			return 'mismatch';
+		}
+
+		return 'ok';
+	}
+
+	/**
+	 * @return string transient|config
+	 */
+	private static function classify_verify_failure($res) {
+		$code = isset($res['code']) ? $res['code'] : '';
+		$status = (int) $res['status'];
+		if ($code === 'NO_API_KEY') {
+			return 'config';
+		}
+		if ($status === 0 || $status === 429 || $status >= 500) {
+			return 'transient';
+		}
+		return 'config';
+	}
+
+	/**
+	 * Decimal-safe compare of two non-negative fiat amount strings. -1|0|1.
+	 */
+	private static function fiat_cmp($a, $b) {
+		if (function_exists('bccomp')) {
+			return bccomp($a, $b, 8);
+		}
+		$a = trim($a);
+		$b = trim($b);
+		$pa = explode('.', $a, 2);
+		$pb = explode('.', $b, 2);
+		$ia = ltrim($pa[0], '0');
+		$ib = ltrim($pb[0], '0');
+		if ($ia === '') { $ia = '0'; }
+		if ($ib === '') { $ib = '0'; }
+		$fa = isset($pa[1]) ? $pa[1] : '';
+		$fb = isset($pb[1]) ? $pb[1] : '';
+		$il = max(strlen($ia), strlen($ib));
+		$ia = str_pad($ia, $il, '0', STR_PAD_LEFT);
+		$ib = str_pad($ib, $il, '0', STR_PAD_LEFT);
+		$fl = max(strlen($fa), strlen($fb));
+		$fa = str_pad($fa, $fl, '0');
+		$fb = str_pad($fb, $fl, '0');
+		$c = strcmp($ia . '.' . $fa, $ib . '.' . $fb);
+		return ($c < 0) ? -1 : (($c > 0) ? 1 : 0);
+	}
+
+	private static function build_comment($status, $data) {
+		$parts = array(sprintf(/* translators: %s: status */ __('NoHoldPay status: %s', 'noholdpay-non-custodial-crypto-payments'), $status));
+		if (!empty($data['payment_id']))              { $parts[] = 'Payment: ' . $data['payment_id']; }
+		if (!empty($data['tx_hash']))                 { $parts[] = 'Tx: ' . $data['tx_hash']; }
+		if (!empty($data['coin_symbol']) && !empty($data['chain_id'])) { $parts[] = $data['coin_symbol'] . ' on ' . $data['chain_id']; }
+		if (!empty($data['display_amount_received'])) { $parts[] = 'Received: ' . $data['display_amount_received']; }
+		if (!empty($data['display_shortfall']))       { $parts[] = 'Shortfall: ' . $data['display_shortfall']; }
+		if (!empty($data['refund_tx_hash']))          { $parts[] = 'Refund tx: ' . $data['refund_tx_hash']; }
+		return implode("\n", $parts);
+	}
+
+	// ---------------------------------------------------------------------
+	// Per-order lock (MySQL advisory lock via $wpdb) + delivery de-duplication
+	// ---------------------------------------------------------------------
+
+	private static function acquire_lock($order_id) {
+		global $wpdb;
+		$name = 'nhp_order_' . (int) $order_id;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; not cacheable.
+		$got = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 10)', $name));
+		return ((string) $got === '1');
+	}
+
+	private static function release_lock($order_id) {
+		global $wpdb;
+		$name = 'nhp_order_' . (int) $order_id;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock; not cacheable.
+		$wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $name));
+	}
+
+	private static function delivery_processed($delivery_id) {
+		if ($delivery_id === '') {
+			return false;
+		}
+		global $wpdb;
+		$table = esc_sql($wpdb->prefix . 'nhp_webhook_delivery');
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifier from $wpdb->prefix + fixed suffix; value is prepared.
+		$found = $wpdb->get_var($wpdb->prepare("SELECT 1 FROM `{$table}` WHERE delivery_id = %s LIMIT 1", $delivery_id));
+		return (bool) $found;
+	}
+
+	private static function record_delivery($delivery_id, $event, $order_id) {
+		if ($delivery_id === '') {
+			return;
+		}
+		global $wpdb;
+		$table = esc_sql($wpdb->prefix . 'nhp_webhook_delivery');
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifier from $wpdb->prefix + fixed suffix; values are prepared.
+		$wpdb->query($wpdb->prepare("INSERT IGNORE INTO `{$table}` (delivery_id, event, order_id, date_added) VALUES (%s, %s, %d, %s)", $delivery_id, $event, (int) $order_id, current_time('mysql', true)));
+	}
+}

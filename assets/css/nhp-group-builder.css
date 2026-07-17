@@ -1,0 +1,344 @@
+/*
+ * Coin-group builder styling. Scoped to the builder container so it never leaks
+ * into the rest of WooCommerce settings. Uses WooCommerce's admin purple as the
+ * accent with graceful fallbacks.
+ */
+
+#nhp-groups {
+	--nhp-accent: #7f54b3;
+	--nhp-accent-soft: #f3eefa;
+	--nhp-border: #dcdcde;
+	--nhp-muted: #646970;
+	max-width: 860px;
+}
+
+/* Empty / loading / error states */
+#nhp-groups .nhp-empty,
+#nhp-groups .nhp-loading {
+	margin: 0;
+	padding: 18px;
+	border: 1px dashed var(--nhp-border);
+	border-radius: 8px;
+	background: #fff;
+	color: var(--nhp-muted);
+	text-align: center;
+}
+
+/* Group card */
+#nhp-groups .nhp-group {
+	border: 1px solid var(--nhp-border);
+	background: #fff;
+	border-radius: 10px;
+	margin-bottom: 14px;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+	overflow: hidden;
+}
+#nhp-groups .nhp-group.is-disabled {
+	opacity: 0.62;
+}
+
+/* Card header */
+#nhp-groups .nhp-group-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 12px 14px;
+	background: #fbfbfc;
+	border-bottom: 1px solid var(--nhp-border);
+}
+#nhp-groups .nhp-group-logo {
+	position: relative;
+	flex: 0 0 auto;
+	width: 34px;
+	height: 34px;
+	border-radius: 8px;
+	background: var(--nhp-accent-soft);
+	color: var(--nhp-accent);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+}
+#nhp-groups .nhp-group-logo-ph {
+	font-weight: 700;
+	font-size: 15px;
+	line-height: 1;
+}
+#nhp-groups .nhp-group-logo .nhp-image-preview {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	background: #fff;
+}
+#nhp-groups .nhp-group-logo.has-img .nhp-group-logo-ph {
+	display: none;
+}
+#nhp-groups .nhp-group-head .nhp-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-weight: 600;
+	font-size: 14px;
+	padding: 6px 10px;
+}
+
+/* Small pill switch label (Enabled / Restrict) */
+#nhp-groups .nhp-switch {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 500;
+	color: var(--nhp-muted);
+	white-space: nowrap;
+}
+#nhp-groups .nhp-switch input {
+	margin: 0;
+}
+#nhp-groups .nhp-remove {
+	color: #b32d2e;
+	text-decoration: none;
+	display: inline-flex;
+	align-items: center;
+	padding: 4px;
+	cursor: pointer;
+}
+#nhp-groups .nhp-remove:hover {
+	color: #8a2020;
+}
+
+/* Card body */
+#nhp-groups .nhp-group-body {
+	padding: 14px;
+}
+#nhp-groups .nhp-row {
+	margin-bottom: 12px;
+}
+#nhp-groups .nhp-lbl {
+	display: block;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--nhp-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+	margin-bottom: 4px;
+}
+#nhp-groups .nhp-lbl input[type="text"] {
+	display: block;
+	width: 100%;
+	margin-top: 4px;
+	font-weight: 400;
+	text-transform: none;
+	letter-spacing: normal;
+}
+#nhp-groups .nhp-logo-row .nhp-hint {
+	display: block;
+	margin-top: 4px;
+	font-size: 12px;
+	color: var(--nhp-muted);
+}
+
+/* Coins header + count */
+#nhp-groups .nhp-coins-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	margin: 4px 0 6px;
+}
+#nhp-groups .nhp-coins-head strong {
+	font-size: 13px;
+}
+#nhp-groups .nhp-coins-count {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--nhp-muted);
+	background: #f0f0f1;
+	border-radius: 999px;
+	padding: 2px 10px;
+}
+#nhp-groups .nhp-group.has-coins .nhp-coins-count {
+	color: var(--nhp-accent);
+	background: var(--nhp-accent-soft);
+}
+
+/* Search box */
+#nhp-groups .nhp-coin-searchwrap {
+	margin-bottom: 8px;
+}
+#nhp-groups .nhp-coin-search {
+	width: 100%;
+	padding: 7px 12px;
+	border: 1px solid var(--nhp-border);
+	border-radius: 8px;
+}
+#nhp-groups .nhp-coin-search:focus {
+	border-color: var(--nhp-accent);
+	box-shadow: 0 0 0 1px var(--nhp-accent);
+	outline: none;
+}
+
+/* Scroll area with chain sections */
+#nhp-groups .nhp-coin-scroll {
+	max-height: 300px;
+	overflow: auto;
+	border: 1px solid var(--nhp-border);
+	border-radius: 8px;
+	padding: 10px 12px;
+	background: #fdfdfd;
+}
+#nhp-groups .nhp-chain + .nhp-chain {
+	margin-top: 12px;
+}
+#nhp-groups .nhp-chain-name {
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--nhp-muted);
+	margin-bottom: 6px;
+}
+#nhp-groups .nhp-chain-coins {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+#nhp-groups .nhp-coin-nomatch {
+	color: var(--nhp-muted);
+	padding: 8px 2px;
+	font-style: italic;
+}
+
+/* Coin chip */
+#nhp-groups .nhp-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 12px 6px 8px;
+	border: 1px solid var(--nhp-border);
+	border-radius: 999px;
+	background: #fff;
+	cursor: pointer;
+	line-height: 1.2;
+	transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+}
+#nhp-groups .nhp-chip:hover {
+	border-color: #c3bcd0;
+	background: #fafafb;
+}
+#nhp-groups .nhp-chip.is-on {
+	border-color: var(--nhp-accent);
+	background: var(--nhp-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--nhp-accent);
+}
+#nhp-groups .nhp-chip:focus {
+	outline: none;
+	box-shadow: 0 0 0 2px rgba(127, 84, 179, 0.35);
+}
+
+/* Chip icon: monogram by default, real icon once loaded */
+#nhp-groups .nhp-chip-ic {
+	position: relative;
+	flex: 0 0 auto;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: #eceaf3;
+	color: #6a5a8a;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+}
+#nhp-groups .nhp-chip-mono {
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 1;
+}
+/* Keep the img in layout (opacity, not display:none) so the browser actually
+   fetches it. display:none + loading=lazy never loads → has-icon never set. */
+#nhp-groups .nhp-chip-img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	opacity: 0;
+	pointer-events: none;
+}
+#nhp-groups .nhp-chip-ic.has-icon {
+	background: #fff;
+}
+#nhp-groups .nhp-chip-ic.has-icon .nhp-chip-mono {
+	display: none;
+}
+#nhp-groups .nhp-chip-ic.has-icon .nhp-chip-img {
+	opacity: 1;
+}
+
+/* Chip text */
+#nhp-groups .nhp-chip-sym {
+	font-weight: 600;
+	font-size: 13px;
+	color: #1d2327;
+}
+#nhp-groups .nhp-chip-net {
+	font-size: 11px;
+	color: var(--nhp-muted);
+}
+#nhp-groups .nhp-chip.is-on .nhp-chip-sym {
+	color: var(--nhp-accent);
+}
+
+/* Saved-coins fallback shown when the catalogue could not load */
+#nhp-groups .nhp-coin-msg {
+	color: #b32d2e;
+}
+#nhp-groups .nhp-coin-saved {
+	margin-top: 4px;
+	font-size: 12px;
+	color: var(--nhp-muted);
+}
+
+/* Footer: default coin, restrict, reorder */
+#nhp-groups .nhp-group-foot {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	flex-wrap: wrap;
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid #f0f0f1;
+}
+#nhp-groups .nhp-lbl-inline {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+}
+#nhp-groups .nhp-lbl-inline .nhp-default {
+	margin-top: 0;
+}
+#nhp-groups .nhp-order {
+	margin-left: auto;
+	display: inline-flex;
+	gap: 4px;
+}
+#nhp-groups .nhp-order .button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 6px;
+}
+#nhp-groups .nhp-order .dashicons {
+	line-height: 28px;
+}
+
+@media (max-width: 782px) {
+	#nhp-groups .nhp-group-head {
+		flex-wrap: wrap;
+	}
+	#nhp-groups .nhp-group-head .nhp-name {
+		flex-basis: 100%;
+		order: 3;
+	}
+}

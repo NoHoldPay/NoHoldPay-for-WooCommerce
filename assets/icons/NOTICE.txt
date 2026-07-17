@@ -1,0 +1,7 @@
+Coin SVG icons in this directory are from Cryptofonts/cryptoicons
+(https://github.com/cryptofonts/cryptoicons), licensed under the
+GNU General Public License v3.0. See that repository for the full license text.
+
+Alias copies (same artwork as the target file):
+  pol.svg  -> matic.svg
+  gram.svg -> ton.svg
