@@ -44,12 +44,12 @@ class NoHoldPay_API {
 
 	/**
 	 * @param string $key
-	 * @param mixed  $default
+	 * @param mixed  $fallback
 	 * @return mixed
 	 */
-	public static function get_setting($key, $default = '') {
+	public static function get_setting($key, $fallback = '') {
 		$s = self::settings();
-		return isset($s[$key]) ? $s[$key] : $default;
+		return isset($s[$key]) ? $s[$key] : $fallback;
 	}
 
 	public static function get_api_url() {

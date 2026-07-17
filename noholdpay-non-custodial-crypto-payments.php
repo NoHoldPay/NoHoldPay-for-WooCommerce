@@ -126,7 +126,7 @@ add_action('woocommerce_blocks_loaded', function () {
 		return;
 	}
 
-	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-blocks.php';
+	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-blocks-support.php';
 
 	add_action('woocommerce_blocks_payment_method_type_registration', function ($registry) {
 		NoHoldPay_Blocks_Support::register_all($registry);

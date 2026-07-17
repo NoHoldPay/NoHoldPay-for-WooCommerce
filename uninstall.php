@@ -10,20 +10,24 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 	exit;
 }
 
-global $wpdb;
+// Wrapped in a closure so the working variables stay function-scoped and never
+// enter the global namespace during uninstall.
+(function () {
+	global $wpdb;
 
-// Drop the webhook de-duplication table (current name and the legacy short-prefix
-// name used by early 1.1.0 builds, so an uninstall leaves nothing behind).
-foreach (array('noholdpay_webhook_delivery', 'nhp_webhook_delivery') as $suffix) {
-	$table = esc_sql($wpdb->prefix . $suffix);
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- DROP of the plugin's own table on uninstall; identifier from $wpdb->prefix + fixed suffix.
-	$wpdb->query("DROP TABLE IF EXISTS `{$table}`");
-}
+	// Drop the webhook de-duplication table (current name and the legacy short-prefix
+	// name used by early 1.1.0 builds, so an uninstall leaves nothing behind).
+	foreach (array('noholdpay_webhook_delivery', 'nhp_webhook_delivery') as $suffix) {
+		$table = esc_sql($wpdb->prefix . $suffix);
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- DROP of the plugin's own table on uninstall; identifier from $wpdb->prefix + fixed suffix.
+		$wpdb->query("DROP TABLE IF EXISTS `{$table}`");
+	}
 
-// Delete the base gateway settings and any per-group gateway option rows.
-delete_option('woocommerce_noholdpay_settings');
-delete_option('noholdpay_db_version');
+	// Delete the base gateway settings and any per-group gateway option rows.
+	delete_option('woocommerce_noholdpay_settings');
+	delete_option('noholdpay_db_version');
 
-$like = $wpdb->esc_like('woocommerce_noholdpay_grp_') . '%' . $wpdb->esc_like('_settings');
-// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time uninstall cleanup of the plugin's own option rows; value is prepared.
-$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $like));
+	$like = $wpdb->esc_like('woocommerce_noholdpay_grp_') . '%' . $wpdb->esc_like('_settings');
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time uninstall cleanup of the plugin's own option rows; value is prepared.
+	$wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $like));
+})();
