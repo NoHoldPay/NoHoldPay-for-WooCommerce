@@ -4,7 +4,7 @@ Tags: cryptocurrency, bitcoin, ethereum, payments, woocommerce
 Requires at least: 5.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -93,6 +93,10 @@ This means the NoHoldPay API declined to create the payment. If you are logged i
 
 == Changelog ==
 
+= 1.2.1 =
+* Compatible with WordPress 7.1, with no code change needed. The plugin loads no jQuery UI, uses no media library or editor components, and adds no toolbar items, and its block checkout method reads only globals and inline styles, so the newly iframed post editor does not reach it.
+* The External services section now states that the buyer's IP address is sent only when it is public and routable, which is what the plugin has always done.
+
 = 1.2.0 =
 * When your API key has no wallet behind it, the plugin now says so instead of leaving you to guess: an admin notice across WordPress, a warning on the gateway settings screen, and a line on the checkout itself that only users who can manage the store can see. Buyers see nothing unusual. The payment methods deliberately stay on the checkout rather than disappearing, so the fault is visible instead of silent.
 * The reason a checkout could not start is now shown inline to anyone who can manage the store, without having to switch on Debug logging first. Buyers still see only the neutral message.
@@ -121,6 +125,9 @@ This means the NoHoldPay API declined to create the payment. If you are logged i
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.1 =
+Compatibility with WordPress 7.1. No functional change, so there is nothing to reconfigure.
 
 = 1.2.0 =
 Tells you plainly when no wallet is configured instead of failing silently, records the buyer's IP and the full payment trail on the order, and fixes a store-name length that could break every checkout. Recommended for all users.

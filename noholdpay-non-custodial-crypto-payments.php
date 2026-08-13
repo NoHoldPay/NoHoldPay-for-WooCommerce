@@ -3,7 +3,7 @@
  * Plugin Name: NoHoldPay - Non-custodial crypto payments
  * Plugin URI:  https://docs.noholdpay.com
  * Description: Accept Bitcoin, Ethereum, USDC, USDT and other cryptocurrencies with NoHoldPay, a non-custodial crypto payment processor. Funds settle directly to your own wallet. Optionally group coins (for example Stablecoins) so each group appears as its own payment method.
- * Version:     1.2.0
+ * Version:     1.2.1
  * Author:      NoHoldPay
  * Author URI:  https://noholdpay.com
  * License:     GPL-2.0-or-later
@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-define('NOHOLDPAY_VERSION', '1.2.0');
+define('NOHOLDPAY_VERSION', '1.2.1');
 define('NOHOLDPAY_PLUGIN_FILE', __FILE__);
 define('NOHOLDPAY_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('NOHOLDPAY_PLUGIN_URL', plugin_dir_url(__FILE__));
