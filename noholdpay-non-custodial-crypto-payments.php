@@ -3,7 +3,7 @@
  * Plugin Name: NoHoldPay - Non-custodial crypto payments
  * Plugin URI:  https://docs.noholdpay.com
  * Description: Accept Bitcoin, Ethereum, USDC, USDT and other cryptocurrencies with NoHoldPay, a non-custodial crypto payment processor. Funds settle directly to your own wallet. Optionally group coins (for example Stablecoins) so each group appears as its own payment method.
- * Version:     1.1.1
+ * Version:     1.2.0
  * Author:      NoHoldPay
  * Author URI:  https://noholdpay.com
  * License:     GPL-2.0-or-later
@@ -13,7 +13,7 @@
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
  * WC requires at least: 5.0
- * WC tested up to: 9.9
+ * WC tested up to: 10.9
  *
  * Integration model: the buyer chooses a NoHoldPay method (or a coin group) at
  * checkout, the store creates a payment through the Merchant API and redirects
@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-define('NOHOLDPAY_VERSION', '1.1.1');
+define('NOHOLDPAY_VERSION', '1.2.0');
 define('NOHOLDPAY_PLUGIN_FILE', __FILE__);
 define('NOHOLDPAY_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('NOHOLDPAY_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -93,6 +93,14 @@ add_filter('woocommerce_payment_gateways', function ($gateways) {
 	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-groups.php';
 	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-gateway.php';
 	require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-group-gateway.php';
+
+	// Registered here, where the class is certainly loaded, rather than at
+	// bootstrap: WooCommerce resolves the callback only when a description is
+	// rendered, but a string callable for a class that was never required
+	// would be fatal at that point.
+	if (!has_filter('woocommerce_gateway_description', array('NoHoldPay_Gateway', 'append_checkout_warning'))) {
+		add_filter('woocommerce_gateway_description', array('NoHoldPay_Gateway', 'append_checkout_warning'), 10, 2);
+	}
 
 	// The base gateway carries all the settings (and appears as "any coin").
 	$base = new NoHoldPay_Gateway();

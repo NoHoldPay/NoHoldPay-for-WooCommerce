@@ -1,7 +1,8 @@
 <?php
 /**
- * Admin glue: the coin-group builder assets and the AJAX endpoints that back it
- * (the coin catalogue from GET /api/v1/chains and a live connection test).
+ * Admin glue: the coin-group builder assets, the AJAX endpoint that feeds it the
+ * coin catalogue, and the periodic refresh of the payable-coin snapshot that
+ * decides whether the payment methods can appear at checkout.
  */
 
 if (!defined('ABSPATH')) {
@@ -12,8 +13,79 @@ class NoHoldPay_Admin {
 
 	public static function init() {
 		add_action('wp_ajax_noholdpay_coins', array(__CLASS__, 'ajax_coins'));
-		add_action('wp_ajax_noholdpay_test', array(__CLASS__, 'ajax_test'));
 		add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue'));
+		add_action('admin_init', array(__CLASS__, 'maybe_refresh_payable_snapshot'));
+		add_action('admin_notices', array(__CLASS__, 'config_problem_notice'));
+	}
+
+	/**
+	 * Warn across the admin while the gateway is enabled but cannot take a
+	 * payment. Deliberately not dismissible: every crypto order placed in this
+	 * state fails, and the notice clears itself the moment the cause is fixed.
+	 *
+	 * @return void
+	 */
+	public static function config_problem_notice() {
+		if (!current_user_can('manage_woocommerce')) {
+			return;
+		}
+		// The gateway has to be switched on for this to cost anyone an order.
+		if (NoHoldPay_API::get_setting('enabled', 'no') !== 'yes') {
+			return;
+		}
+		$problem = NoHoldPay_API::config_problem();
+		if ($problem === '') {
+			return;
+		}
+		// The settings screen renders its own inline copy of this.
+		if (self::is_gateway_settings_screen()) {
+			return;
+		}
+
+		$settings_url = admin_url('admin.php?page=wc-settings&tab=checkout&section=' . NOHOLDPAY_GATEWAY_ID);
+
+		echo '<div class="notice notice-error"><p><strong>';
+		echo esc_html__('NoHoldPay: crypto payments cannot be taken yet.', 'noholdpay-non-custodial-crypto-payments');
+		echo '</strong><br />';
+		echo esc_html($problem . ' ' . NoHoldPay_API::config_problem_fix());
+		echo '<br />';
+		echo esc_html__('The payment methods still appear at checkout, and every order placed with them will fail until this is fixed.', 'noholdpay-non-custodial-crypto-payments');
+		echo ' <a href="' . esc_url($settings_url) . '">';
+		echo esc_html__('Open NoHoldPay settings', 'noholdpay-non-custodial-crypto-payments');
+		echo '</a></p></div>';
+	}
+
+	/**
+	 * Is the current request the NoHoldPay gateway settings screen?
+	 *
+	 * @return bool
+	 */
+	private static function is_gateway_settings_screen() {
+		// Read-only screen check, no form data is processed here.
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+		$page    = isset($_GET['page']) ? sanitize_text_field(wp_unslash($_GET['page'])) : '';
+		$tab     = isset($_GET['tab']) ? sanitize_text_field(wp_unslash($_GET['tab'])) : '';
+		$section = isset($_GET['section']) ? sanitize_text_field(wp_unslash($_GET['section'])) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		return ($page === 'wc-settings' && $tab === 'checkout' && $section === NOHOLDPAY_GATEWAY_ID);
+	}
+
+	/**
+	 * Keep the payable-coin snapshot that gates checkout availability fresh.
+	 * Runs on admin page loads only (never on a buyer's request) and does
+	 * nothing until the snapshot is stale, so it costs at most one API call
+	 * every few hours.
+	 *
+	 * @return void
+	 */
+	public static function maybe_refresh_payable_snapshot() {
+		// admin_init also runs for any logged-in customer who lands on a
+		// wp-admin page, and for admin-ajax; neither should trigger an
+		// outbound API call.
+		if (wp_doing_ajax() || wp_doing_cron() || !current_user_can('manage_woocommerce')) {
+			return;
+		}
+		NoHoldPay_API::maybe_refresh_payable_snapshot();
 	}
 
 	/**
@@ -23,15 +95,7 @@ class NoHoldPay_Admin {
 	 * @return void
 	 */
 	public static function enqueue($hook) {
-		// Read-only screen check to decide whether to enqueue the builder assets;
-		// no form data is processed here, so no nonce is required. Inputs are still
-		// unslashed + sanitized before comparison.
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended
-		$page    = isset($_GET['page']) ? sanitize_text_field(wp_unslash($_GET['page'])) : '';
-		$tab     = isset($_GET['tab']) ? sanitize_text_field(wp_unslash($_GET['tab'])) : '';
-		$section = isset($_GET['section']) ? sanitize_text_field(wp_unslash($_GET['section'])) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		if ($page !== 'wc-settings' || $tab !== 'checkout' || $section !== NOHOLDPAY_GATEWAY_ID) {
+		if (!self::is_gateway_settings_screen()) {
 			return;
 		}
 
@@ -62,6 +126,7 @@ class NoHoldPay_Admin {
 				'image'       => __('Group logo URL (optional)', 'noholdpay-non-custodial-crypto-payments'),
 				'imageHint'   => __('Use a full URL or a store path starting with a slash, for example /wp-content/uploads/monero.svg', 'noholdpay-non-custodial-crypto-payments'),
 				'def'         => __('Default coin', 'noholdpay-non-custodial-crypto-payments'),
+				'defRestricted' => __('Restricted groups open on the first coin NoHoldPay lists, not this one.', 'noholdpay-non-custodial-crypto-payments'),
 				'defaultNone' => __('First selected coin', 'noholdpay-non-custodial-crypto-payments'),
 				'enabled'     => __('Enabled', 'noholdpay-non-custodial-crypto-payments'),
 				'restrict'    => __('Restrict to these coins', 'noholdpay-non-custodial-crypto-payments'),
@@ -103,6 +168,9 @@ class NoHoldPay_Admin {
 			wp_send_json(array('error' => sprintf('(%s) %s', $result['code'], $result['message'])));
 		}
 
+		// A successful read with no coins is not a failed read: the key is
+		// valid and the account simply has no wallet on it yet. Saying "enter a
+		// valid API key" here sends the merchant to debug the wrong thing.
 		$tokens = array();
 		foreach ($result['data'] as $chain) {
 			if (empty($chain['id']) || empty($chain['coins']) || !is_array($chain['coins'])) {
@@ -124,41 +192,27 @@ class NoHoldPay_Admin {
 			}
 		}
 
+		if (!$tokens) {
+			wp_send_json(array(
+				'tokens'  => array(),
+				'noCoins' => self::no_wallets_message(),
+			));
+		}
+
 		wp_send_json(array('tokens' => $tokens));
 	}
 
 	/**
-	 * AJAX: live connection test.
+	 * The message shown when the API answers successfully but the key has no
+	 * coin behind it.
 	 *
-	 * @return void
+	 * @return string
 	 */
-	public static function ajax_test() {
-		check_ajax_referer('noholdpay_admin', 'nonce');
-		if (!current_user_can('manage_woocommerce')) {
-			wp_send_json(array('error' => __('You do not have permission.', 'noholdpay-non-custodial-crypto-payments')));
+	private static function no_wallets_message() {
+		if (NoHoldPay_API::get_mode() === 'test') {
+			return __('This API key is valid but has no test wallet behind it, so there are no coins to choose from. Add a wallet on a testnet chain under Crypto Wallets in the NoHoldPay dashboard, then reload this page.', 'noholdpay-non-custodial-crypto-payments');
 		}
-
-		$key = isset($_POST['api_key']) ? sanitize_text_field(wp_unslash($_POST['api_key'])) : '';
-		$url = isset($_POST['api_url']) ? esc_url_raw(wp_unslash($_POST['api_url'])) : '';
-		if ($key === '') {
-			wp_send_json(array('error' => __('An API key is required.', 'noholdpay-non-custodial-crypto-payments')));
-		}
-		NoHoldPay_API::set_override($key, $url);
-
-		$result = NoHoldPay_API::test_connection();
-		$mode = NoHoldPay_API::get_mode();
-
-		if ($result['ok']) {
-			wp_send_json(array(
-				'success' => sprintf(
-					/* translators: %s: mode */
-					__('Connection OK. Key is valid for %s.', 'noholdpay-non-custodial-crypto-payments'),
-					$mode
-				),
-				'mode' => $mode,
-			));
-		}
-
-		wp_send_json(array('error' => sprintf('(%s) %s', $result['code'], $result['message'])));
+		return __('This API key is valid but has no wallet behind it, so there are no coins to choose from. Add a wallet under Crypto Wallets in the NoHoldPay dashboard, then reload this page.', 'noholdpay-non-custodial-crypto-payments');
 	}
+
 }

@@ -14,6 +14,12 @@ if (!defined('ABSPATH')) {
 
 class NoHoldPay_Gateway extends WC_Payment_Gateway {
 
+	/** Mirrors the Merchant API's byte cap on the payment description. */
+	const DESCRIPTION_MAX_BYTES = 200;
+
+	/** How many payment ids an order remembers for webhook ownership checks. */
+	const MAX_TRACKED_PAYMENT_IDS = 20;
+
 	public function __construct() {
 		$this->id                 = NOHOLDPAY_GATEWAY_ID;
 		$this->method_title       = __('NoHoldPay - Non-custodial crypto payments', 'noholdpay-non-custodial-crypto-payments');
@@ -52,7 +58,92 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 	 */
 	public function admin_options() {
 		echo self::brand_header(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from esc_* below.
+		echo self::wallet_notice(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from esc_* below.
 		parent::admin_options();
+	}
+
+	/**
+	 * Re-read the coin catalogue after the settings are saved so a changed API
+	 * key is reflected immediately in every warning that depends on it.
+	 *
+	 * @return bool
+	 */
+	public function process_admin_options() {
+		$saved = parent::process_admin_options();
+		NoHoldPay_API::refresh_payable_snapshot();
+		return $saved;
+	}
+
+	/**
+	 * The configuration warning shown inline on the gateway settings screen.
+	 * Empty when nothing is known to be wrong.
+	 *
+	 * @return string
+	 */
+	public static function wallet_notice() {
+		$problem = NoHoldPay_API::config_problem();
+		if ($problem === '' || NoHoldPay_API::get_api_key() === '') {
+			return '';
+		}
+
+		$html  = '<div class="notice notice-error inline" style="max-width:900px;margin:0 0 18px;"><p><strong>';
+		$html .= esc_html__('Crypto payments cannot be taken yet.', 'noholdpay-non-custodial-crypto-payments');
+		$html .= '</strong><br />' . esc_html($problem . ' ' . NoHoldPay_API::config_problem_fix());
+		$html .= '<br />' . esc_html__('The payment methods still appear at checkout, and every order placed with them will fail until this is fixed.', 'noholdpay-non-custodial-crypto-payments');
+		$html .= '</p></div>';
+
+		return $html;
+	}
+
+	/**
+	 * The warning appended to the payment method at checkout, for shop
+	 * managers only.
+	 *
+	 * Deliberately never shown to buyers: naming a store's configuration fault
+	 * on a public checkout leaks operational detail and reads as a broken
+	 * shop. A merchant testing their own checkout while logged in sees exactly
+	 * what is wrong; everyone else sees the normal method description and, if
+	 * they try to pay, the neutral failure notice.
+	 *
+	 * @return string Plain text, empty when there is nothing to report.
+	 */
+	public static function checkout_warning() {
+		if (!function_exists('current_user_can') || !current_user_can('manage_woocommerce')) {
+			return '';
+		}
+		$problem = NoHoldPay_API::config_problem();
+		if ($problem === '') {
+			return '';
+		}
+		return sprintf(
+			/* translators: %s: the configuration problem, one sentence */
+			__('Store notice, visible only to you: %s Orders placed with this method will fail until it is fixed.', 'noholdpay-non-custodial-crypto-payments'),
+			$problem
+		);
+	}
+
+	/**
+	 * Append the shop-manager warning to this gateway's checkout description.
+	 * Registered once for every NoHoldPay method (the base one and each coin
+	 * group) rather than per instance.
+	 *
+	 * @param string $description
+	 * @param string $gateway_id
+	 * @return string
+	 */
+	public static function append_checkout_warning($description, $gateway_id) {
+		if ($gateway_id !== NOHOLDPAY_GATEWAY_ID && strpos((string) $gateway_id, 'noholdpay_grp_') !== 0) {
+			return $description;
+		}
+
+		$warning = self::checkout_warning();
+		if ($warning === '') {
+			return $description;
+		}
+
+		$notice = '<strong class="noholdpay-checkout-warning">' . esc_html($warning) . '</strong>';
+
+		return ($description === '') ? $notice : $description . '<br />' . $notice;
 	}
 
 	/**
@@ -210,6 +301,11 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		if (NoHoldPay_API::get_api_key() === '') {
 			return false;
 		}
+		// A missing wallet deliberately does NOT hide the method. A payment
+		// option that silently vanishes tells the merchant nothing and looks
+		// like a broken store; the problem is reported instead, on the gateway
+		// settings screen, as an admin notice, and on the checkout itself for
+		// anyone who can manage the store. See NoHoldPay_API::config_problem().
 		$min = (float) NoHoldPay_API::get_setting('min_amount', 0);
 		if ($min > 0 && function_exists('WC') && WC()->cart) {
 			$total = (float) WC()->cart->get_total('edit');
@@ -252,17 +348,30 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		$currency = $order->get_currency();
 		$amount   = wc_format_decimal($order->get_total(), wc_get_price_decimals());
 
+		// The API caps the description at 200 BYTES and rejects the whole call
+		// past it, so cap here: a long store name, or a short one written in a
+		// multibyte script, would otherwise fail every checkout.
+		$description = sprintf(
+			/* translators: 1: order number, 2: store name */
+			__('Order %1$s at %2$s', 'noholdpay-non-custodial-crypto-payments'),
+			$order->get_order_number(),
+			get_bloginfo('name')
+		);
+
 		$payload = array(
 			'fiat_amount'   => (string) $amount,
 			'fiat_currency' => $currency,
 			'order_id'      => (string) $order_id,
-			'description'   => sprintf(
-				/* translators: 1: order number, 2: store name */
-				__('Order %1$s at %2$s', 'noholdpay-non-custodial-crypto-payments'),
-				$order->get_order_number(),
-				get_bloginfo('name')
-			),
+			'description'   => NoHoldPay_API::cap_bytes($description, self::DESCRIPTION_MAX_BYTES),
 		);
+
+		// The payment is created from this server, so the API would otherwise
+		// record the STORE's IP as the payer IP on every order. Send the
+		// buyer's own address when there is a valid one.
+		$buyer_ip = NoHoldPay_API::buyer_ip();
+		if ($buyer_ip !== '') {
+			$payload['customer_ip'] = $buyer_ip;
+		}
 
 		// The hosted checkout redirects the buyer back to these URLs, and the
 		// Merchant API requires them to be public http(s) URLs (it rejects
@@ -289,8 +398,9 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		// Restrict the hosted checkout to the selected group's coins. The coin
 		// list comes only from merchant config, never buyer input.
 		if ($group && !empty($group['tokens'])) {
-			$payload['accepted_tokens'] = NoHoldPay_Groups::order_tokens($group);
-			if (!isset($group['restrict']) || !empty($group['restrict'])) {
+			$restrict = (!isset($group['restrict']) || !empty($group['restrict']));
+			$payload['accepted_tokens'] = NoHoldPay_Groups::request_tokens($group, $restrict);
+			if ($restrict) {
 				$payload['restrict_to_accepted'] = true;
 			}
 		} else {
@@ -318,11 +428,14 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		if (!$result['ok'] || empty($result['data']['checkout_url'])) {
 			NoHoldPay_API::log('error', 'Create payment failed for order ' . $order_id . ': ' . $result['code'] . ' ' . $result['message']);
 			$notice = __('We could not start the crypto checkout. Please try again or choose another payment method.', 'noholdpay-non-custodial-crypto-payments');
-			// With Debug logging on, surface the exact reason (the same line is
-			// written to WooCommerce > Status > Logs, source noholdpay) so the
-			// merchant can diagnose without opening the log. Keep it off in
-			// production so buyers never see an internal code.
-			if (NoHoldPay_API::get_setting('debug', 'no') === 'yes' && $result['code'] !== '') {
+			// Surface the exact reason to whoever can act on it: anyone who can
+			// manage the store (a merchant testing their own checkout), or any
+			// visitor once Debug logging is deliberately switched on. The same
+			// line always reaches WooCommerce > Status > Logs, source noholdpay.
+			// Ordinary buyers see only the neutral sentence above.
+			$show_reason = (NoHoldPay_API::get_setting('debug', 'no') === 'yes')
+				|| (function_exists('current_user_can') && current_user_can('manage_woocommerce'));
+			if ($show_reason && $result['code'] !== '') {
 				$notice .= ' [' . esc_html($result['code']) . ': ' . esc_html($result['message']) . ']';
 			}
 			wc_add_notice($notice, 'error');
@@ -340,6 +453,21 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 				$payment['id']
 			)
 		);
+		// Keep every payment id this store created for the order, not just the
+		// latest: an order-reference conflict spawns a second payment above,
+		// and the buyer may still pay the first. The webhook checks membership
+		// in this list before it acts on an event. Bounded because a buyer who
+		// keeps returning to checkout keeps appending; the oldest entries are
+		// long expired by then, and the worst case of dropping one is a logged
+		// refusal, never a silent one.
+		$known = $order->get_meta('_noholdpay_payment_ids');
+		$known = is_array($known) ? $known : array();
+		$known[] = (string) $payment['id'];
+		$known = array_values(array_unique($known));
+		if (count($known) > self::MAX_TRACKED_PAYMENT_IDS) {
+			$known = array_slice($known, -self::MAX_TRACKED_PAYMENT_IDS);
+		}
+		$order->update_meta_data('_noholdpay_payment_ids', $known);
 		$order->update_meta_data('_noholdpay_payment_id', $payment['id']);
 		$order->save();
 

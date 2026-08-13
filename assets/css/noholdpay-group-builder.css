@@ -315,6 +315,16 @@
 	gap: 8px;
 	margin: 0;
 }
+/* Why the default coin does not apply to a restricted group. Sits between the
+   default select and the reorder buttons, which are pushed right by margin. */
+#noholdpay-groups .noholdpay-def-hint {
+	/* No flex-grow: the reorder buttons next to it are pushed right with
+	   margin-left:auto, which only works while there is free space left. */
+	flex: 0 1 260px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--noholdpay-muted);
+}
 #noholdpay-groups .noholdpay-lbl-inline .noholdpay-default {
 	margin-top: 0;
 }

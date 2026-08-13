@@ -4,7 +4,7 @@ Tags: cryptocurrency, bitcoin, ethereum, payments, woocommerce
 Requires at least: 5.6
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -42,9 +42,9 @@ This plugin relies on the third-party service below. It contacts the service onl
 
 This is the non-custodial payment processor the plugin integrates with. It is required for the plugin to work. You create a NoHoldPay account and connect it with an API key. The plugin contacts this API in these cases:
 
-* When a buyer places an order with a NoHoldPay method, to create the crypto payment. Data sent: the order total and currency, your store order id, an order description (your order number and store name), the order-received and checkout return URLs (only when those are public URLs), and the buyer's billing email address when present. Your API key is sent as a bearer credential. No card or bank details are involved.
+* When a buyer places an order with a NoHoldPay method, to create the crypto payment. Data sent: the order total and currency, your store order id, an order description (your order number and store name), the order-received and checkout return URLs (only when those are public URLs), the buyer's billing email address when present, and the buyer's IP address (the same one WooCommerce already records on the order; it is what the processor uses to attribute the payment to its payer). Your API key is sent as a bearer credential. No card or bank details are involved.
 * When a signed webhook reports a payment as confirmed, to independently re-read that payment and re-verify its amount, currency and order before the order is marked paid. Data sent: the NoHoldPay payment id and your API key.
-* On the gateway settings screen, for the "Test connection" button and the coin-catalogue loader. Data sent: your API key.
+* On the gateway settings screen, and periodically while an administrator is in the admin area, to read the list of coins your API key can accept (this is what tells the plugin whether a wallet is configured). Data sent: your API key.
 
 The API base URL is configurable if you self-host NoHoldPay.
 Terms of Service: https://noholdpay.com/legal/terms
@@ -75,13 +75,13 @@ Through the hosted checkout you can accept Bitcoin, Ethereum, BNB Smart Chain, B
 Yes. Both the classic (shortcode) checkout and the Cart/Checkout Blocks are supported.
 
 = What data does the plugin send, and where? =
-See the "External services" section above. In short: order data (total, currency, order id, description, and the buyer's email) is sent to the NoHoldPay Merchant API to create and verify payments. Coin logos in the admin coin-group builder are bundled with the plugin (no third-party icon host). No card or bank data is handled by your site.
+See the "External services" section above. In short: order data (total, currency, order id, description, and the buyer's email and IP address) is sent to the NoHoldPay Merchant API to create and verify payments. Coin logos in the admin coin-group builder are bundled with the plugin (no third-party icon host). No card or bank data is handled by your site.
 
 = The webhook is rejected with an invalid-signature error =
 The most common cause is server clock skew. The webhook timestamp must be within the tolerance (default 300 seconds) of your server clock. Sync the server time (NTP). You can raise the tolerance in the gateway settings only as a last resort.
 
 = Checkout shows "We could not start the crypto checkout" =
-This means the NoHoldPay API declined to create the payment. Turn on Debug logging in the gateway settings to see the exact reason inline, or open WooCommerce > Status > Logs and read the newest `noholdpay` log. Two common causes: the order total is below the minimum invoice amount for every enabled chain (raise the total or enable a cheaper chain), or the store is on a local/private host so the return URLs are not public (the payment still starts, but the buyer is not redirected back automatically).
+This means the NoHoldPay API declined to create the payment. If you are logged in as a shop manager the exact reason is shown inline in that message, and it is always written to WooCommerce > Status > Logs (source `noholdpay`) whether or not Debug logging is on. Common causes: your NoHoldPay account has no wallet for the key's mode (an admin notice and the gateway settings screen both call this out by name), the order total is below the minimum invoice amount for every enabled chain (raise the total or enable a cheaper chain), or the store is on a local/private host so the return URLs are not public (the payment still starts, but the buyer is not redirected back automatically).
 
 == Screenshots ==
 
@@ -92,6 +92,19 @@ This means the NoHoldPay API declined to create the payment. Turn on Debug loggi
 5. A WooCommerce order advanced to paid by a signed webhook, with the payment details in the order notes.
 
 == Changelog ==
+
+= 1.2.0 =
+* When your API key has no wallet behind it, the plugin now says so instead of leaving you to guess: an admin notice across WordPress, a warning on the gateway settings screen, and a line on the checkout itself that only users who can manage the store can see. Buyers see nothing unusual. The payment methods deliberately stay on the checkout rather than disappearing, so the fault is visible instead of silent.
+* The reason a checkout could not start is now shown inline to anyone who can manage the store, without having to switch on Debug logging first. Buyers still see only the neutral message.
+* The state behind those warnings is read from a remembered coin count refreshed in the admin, so no buyer request ever waits on an API call, and an outage or an unreachable API never raises a false alarm. The `noholdpay_has_payable_coins` filter silences it on a setup where the catalogue reads empty for a reason of your own.
+* Fix: the coin-group builder reported a key with no wallet as an invalid API key, sending merchants to debug the wrong thing.
+* Fix: a long store name, or a short one in a multibyte script, could push the payment description past the API's 200-byte limit and fail every checkout. The description is now capped without splitting a character.
+* The buyer's IP is now sent with the payment. Previously every payment recorded the store server's IP as the payer. Only public, routable addresses are sent, and the `noholdpay_buyer_ip` filter can override the source or switch it off.
+* Verified against WooCommerce 10.9 and PHP 7.4 through 8.5.
+* Order notes are now written for the detected, confirming and underpaid stages. These map to the same order status the order is already in, so the whole pre-confirmation trail, including an underpayment, was previously invisible on the order.
+* Hardening: before an order is marked paid, the confirmed payment must be one this store created for that order. Two stores sharing an API key with overlapping order numbers could previously fulfil each other's orders.
+* Fix: a coin group's chosen default coin had no effect, because the API resolves the default from its own catalogue order rather than the order coins are sent in. Unrestricted groups now open on the chosen coin; restricted groups cannot, and the builder says so.
+* Removed an unused connection-test endpoint that no screen ever called.
 
 = 1.1.1 =
 * Renamed all internal function, class, constant, option, script handle, AJAX action, and nonce identifiers to use the full noholdpay prefix (WordPress.org plugin directory requires prefixes longer than four characters). No configuration changes are needed.
@@ -108,6 +121,9 @@ This means the NoHoldPay API declined to create the payment. Turn on Debug loggi
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Tells you plainly when no wallet is configured instead of failing silently, records the buyer's IP and the full payment trail on the order, and fixes a store-name length that could break every checkout. Recommended for all users.
 
 = 1.1.1 =
 Internal identifiers renamed to the full noholdpay prefix for WordPress.org directory compliance. No configuration changes are needed.

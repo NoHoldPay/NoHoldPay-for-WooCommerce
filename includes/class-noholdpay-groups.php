@@ -46,8 +46,43 @@ class NoHoldPay_Groups {
 	}
 
 	/**
-	 * The group's CHAIN:SYMBOL tokens, with its default coin first so the hosted
-	 * checkout opens on it.
+	 * The CHAIN:SYMBOL list to send as the payment's accepted_tokens.
+	 *
+	 * The API treats the accepted set as a SET, not a list: with
+	 * restrict_to_accepted the whole set is the hard filter on what the
+	 * checkout offers, and without it the set only decides which coin the
+	 * checkout opens on - resolved against the API's own catalogue order, not
+	 * the order of this array. So sending the group's default coin first does
+	 * NOT make the checkout open on it.
+	 *
+	 * For an unrestricted group the set restricts nothing (the buyer can still
+	 * switch to any coin the API key allows), so sending the default coin
+	 * alone is equivalent in what it offers and is the only way to actually
+	 * honour the merchant's chosen default. A restricted group must send every
+	 * coin to keep its restriction, and its checkout opens on whichever of
+	 * them the API orders first.
+	 *
+	 * @param array $group
+	 * @param bool  $restrict Whether restrict_to_accepted will be set.
+	 * @return array
+	 */
+	public static function request_tokens(array $group, $restrict) {
+		$tokens = array_values($group['tokens']);
+		$default = isset($group['default_token']) ? (string) $group['default_token'] : '';
+
+		if (!$restrict && $default !== '' && in_array($default, $tokens, true)) {
+			return array($default);
+		}
+
+		return self::order_tokens($group);
+	}
+
+	/**
+	 * The group's CHAIN:SYMBOL tokens with its default coin first.
+	 *
+	 * The ordering is cosmetic as far as the API is concerned (see
+	 * request_tokens) and is kept so logs and stored payloads read in the
+	 * merchant's own priority order.
 	 *
 	 * @param array $group
 	 * @return array

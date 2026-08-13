@@ -69,6 +69,25 @@ class NoHoldPay_Webhook {
 	}
 
 	/**
+	 * Read one string off the decoded webhook body.
+	 *
+	 * Values from the wire are concatenated into log lines and bound into
+	 * queries. A JSON null or array reaching a string cast raises a conversion
+	 * notice on PHP 8 instead of simply reading as absent, so anything that is
+	 * not a scalar is treated as missing.
+	 *
+	 * @param array  $arr
+	 * @param string $key
+	 * @return string
+	 */
+	private static function wire_string($arr, $key) {
+		if (!isset($arr[$key]) || !is_scalar($arr[$key])) {
+			return '';
+		}
+		return (string) $arr[$key];
+	}
+
+	/**
 	 * @param WP_REST_Request $request
 	 * @return WP_REST_Response
 	 */
@@ -100,11 +119,11 @@ class NoHoldPay_Webhook {
 			return new WP_REST_Response('invalid body', 400);
 		}
 
-		$event       = isset($body['event']) ? $body['event'] : '';
-		$delivery_id = isset($body['id']) ? $body['id'] : '';
+		$event       = self::wire_string($body, 'event');
+		$delivery_id = self::wire_string($body, 'id');
 		$data        = (isset($body['data']) && is_array($body['data'])) ? $body['data'] : array();
-		$order_ref   = isset($data['order_id']) ? (string) $data['order_id'] : '';
-		$status      = isset($data['status']) ? (string) $data['status'] : '';
+		$order_ref   = self::wire_string($data, 'order_id');
+		$status      = self::wire_string($data, 'status');
 
 		if ($order_ref === '') {
 			NoHoldPay_API::log('info', 'Webhook ' . $event . ' (' . $delivery_id . ') has no order_id; ignoring.');
@@ -119,15 +138,47 @@ class NoHoldPay_Webhook {
 			return new WP_REST_Response('duplicate', 200);
 		}
 
+		// The event must concern a payment this store created for this order,
+		// whatever its status. The order reference alone is not enough: it is
+		// matched on its leading integer, so a payment belonging to another
+		// store sharing the same API key, or to another gateway's order with
+		// the same number, would otherwise drive this order - marking it paid,
+		// or cancelling it. Checked before the re-verification below so a
+		// foreign event never costs a network call either.
+		//
+		// This reads the order outside the per-order lock, which the checkout
+		// request that writes the id does not hold either. The only event that
+		// can lose that race is the awaiting one for a replacement payment,
+		// which carries no information this plugin acts on; by the time a
+		// buyer can pay, the id is long written. Do not "fix" it by trusting
+		// an unknown payment id.
+		$payment_ref = self::wire_string($data, 'payment_id');
+		$probe = wc_get_order($order_id);
+		if ($probe && !self::payment_belongs_to_order($probe, $payment_ref)) {
+			NoHoldPay_API::log('error', 'Webhook ' . $event . ' names payment ' . $payment_ref . ' which was not created for order ' . $order_id . '; ignoring.');
+			// A foreign payment reporting itself confirmed is the one worth
+			// recording on the order: it is the event that would have
+			// fulfilled it. The rest are logged only, so a misconfiguration
+			// cannot bury the order in notes.
+			if ($status === 'confirmed') {
+				$probe->add_order_note(sprintf(
+					/* translators: %s: payment id */
+					__('A NoHoldPay payment reported as confirmed does not belong to this order and was ignored. This usually means two stores share one API key. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
+					$payment_ref
+				));
+			}
+			self::record_delivery($delivery_id, $event, $order_id);
+			return new WP_REST_Response('payment not for this order', 200);
+		}
+
 		// Run the independent re-verification (a network call) OUTSIDE the lock.
 		$verdict = '';
 		if ($status === 'confirmed') {
-			$pre = wc_get_order($order_id);
-			if (!$pre) {
+			if (!$probe) {
 				NoHoldPay_API::log('warn', 'Webhook ' . $event . ' for unknown order ' . $order_id . ' (ref ' . $order_ref . ').');
 				return new WP_REST_Response('unknown order', 200);
 			}
-			$verdict = self::verify_confirmed_payment($pre, $data);
+			$verdict = self::verify_confirmed_payment($probe, $data);
 		}
 
 		// Serialize per-order processing so concurrent/duplicate deliveries cannot
@@ -225,15 +276,29 @@ class NoHoldPay_Webhook {
 			}
 		}
 
-		// Idempotency: repeated deliveries that map to the current status are no-ops.
+		// Idempotency: repeated deliveries that map to the current status make no
+		// status change. They are still worth recording, though: detected,
+		// confirming and underpaid all map to the same pending status the order
+		// is already in, so returning silently would hide the entire
+		// pre-confirmation trail - including an underpayment - from the
+		// merchant. Only the two events that merely restate the note written
+		// when the checkout was created are skipped.
 		if ($target === $current && $status !== 'refund_requested') {
-			NoHoldPay_API::log('info', 'Order ' . $order_id . ' already at status ' . $current . ' for "' . $status . '"; no change.');
+			if ($status !== 'pending' && $status !== 'awaiting_payment') {
+				$order->add_order_note(self::build_comment($status, $data));
+			}
+			NoHoldPay_API::log('info', 'Order ' . $order_id . ' already at status ' . $current . ' for "' . $status . '"; recorded a note, no status change.');
 			return true;
 		}
 
 		// Second, independent verification before fulfilment.
 		if ($status === 'confirmed' && $target === $paid) {
-			$payment_ref = isset($data['payment_id']) ? $data['payment_id'] : '?';
+			// Only ever rendered into a note, so keep a placeholder rather than
+			// an empty tail when the event carried no id.
+			$payment_ref = self::wire_string($data, 'payment_id');
+			if ($payment_ref === '') {
+				$payment_ref = '?';
+			}
 
 			if ($verdict === 'transient') {
 				NoHoldPay_API::log('warn', 'Order ' . $order_id . ': confirmed webhook could not be re-verified yet; will retry.');
@@ -285,12 +350,41 @@ class NoHoldPay_Webhook {
 	}
 
 	/**
+	 * Is this payment one this store created for this order?
+	 *
+	 * Orders placed from version 1.2.0 onwards carry the full list of payment
+	 * ids created for them (an order-reference conflict spawns a second
+	 * payment, and the buyer may still pay the first, so the latest id alone
+	 * is not enough). Orders placed before that carry no list; for those the
+	 * gateway the order was gone through is the best available signal, which
+	 * still keeps an in-flight payment working across the upgrade while
+	 * refusing an order that never went through NoHoldPay at all.
+	 *
+	 * @param WC_Order $order
+	 * @param string   $payment_id
+	 * @return bool
+	 */
+	private static function payment_belongs_to_order($order, $payment_id) {
+		if ($payment_id === '') {
+			return false;
+		}
+
+		$known = $order->get_meta('_noholdpay_payment_ids');
+		if (is_array($known) && $known) {
+			return in_array($payment_id, $known, true);
+		}
+
+		$method = (string) $order->get_payment_method();
+		return ($method === NOHOLDPAY_GATEWAY_ID || strpos($method, 'noholdpay_grp_') === 0);
+	}
+
+	/**
 	 * Independent re-verification of a confirmed webhook before fulfilment.
 	 *
 	 * @return string ok|mismatch|transient|config
 	 */
 	private static function verify_confirmed_payment($order, $data) {
-		$payment_id = isset($data['payment_id']) ? (string) $data['payment_id'] : '';
+		$payment_id = self::wire_string($data, 'payment_id');
 		if ($payment_id === '') {
 			return 'config';
 		}

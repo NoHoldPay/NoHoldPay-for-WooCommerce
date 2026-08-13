@@ -165,6 +165,17 @@
 				html += '<option value="' + esc( v ) + '"' + ( v === cur ? ' selected' : '' ) + '>' + esc( v ) + '</option>';
 			} );
 			$sel.html( html );
+			refreshDefaultHint( $g );
+		}
+
+		// The default coin only takes effect on an unrestricted group: a
+		// restricted group sends its whole coin set as the hard filter, and
+		// NoHoldPay picks which of them the checkout opens on. Say so rather
+		// than leaving a control that silently does nothing.
+		function refreshDefaultHint( $g ) {
+			var restricted = $g.find( '.noholdpay-restrict' ).is( ':checked' );
+			var picked = $.trim( $g.find( '.noholdpay-default' ).val() || '' ) !== '';
+			$g.find( '.noholdpay-def-hint' ).toggle( restricted && picked );
 		}
 
 		// Reflect whether the group logo URL resolves to a real image: show it and
@@ -228,6 +239,7 @@
 					'<div class="noholdpay-coins"></div>' +
 					'<div class="noholdpay-group-foot">' +
 						'<label class="noholdpay-lbl noholdpay-lbl-inline">' + esc( L.def ) + '<select class="noholdpay-default"></select></label>' +
+						'<span class="noholdpay-hint noholdpay-def-hint" style="display:none;">' + esc( L.defRestricted ) + '</span>' +
 						'<label class="noholdpay-switch"><input type="checkbox" class="noholdpay-restrict"' + restrictChecked + '><span>' + esc( L.restrict ) + '</span></label>' +
 						'<span class="noholdpay-order"><button type="button" class="button noholdpay-up" title="' + esc( L.moveUp ) + '"><span class="dashicons dashicons-arrow-up-alt2"></span></button><button type="button" class="button noholdpay-down" title="' + esc( L.moveDown ) + '"><span class="dashicons dashicons-arrow-down-alt2"></span></button></span>' +
 					'</div>' +
@@ -259,7 +271,9 @@
 			serialize();
 		} );
 		$container.on( 'change', '.noholdpay-enabled, .noholdpay-restrict', function () {
-			$( this ).closest( '.noholdpay-group' ).toggleClass( 'is-disabled', ! $( this ).closest( '.noholdpay-group' ).find( '.noholdpay-enabled' ).is( ':checked' ) );
+			var $g = $( this ).closest( '.noholdpay-group' );
+			$g.toggleClass( 'is-disabled', ! $g.find( '.noholdpay-enabled' ).is( ':checked' ) );
+			refreshDefaultHint( $g );
 			serialize();
 		} );
 		$container.on( 'keyup change', '.noholdpay-image', function () {
@@ -291,7 +305,10 @@
 			updateCount( $g );
 			serialize();
 		} );
-		$container.on( 'change', '.noholdpay-default', serialize );
+		$container.on( 'change', '.noholdpay-default', function () {
+			refreshDefaultHint( $( this ).closest( '.noholdpay-group' ) );
+			serialize();
+		} );
 
 		// Filter chips as the merchant types.
 		$container.on( 'keyup', '.noholdpay-coin-search', function () {
@@ -376,6 +393,9 @@
 				if ( res && res.tokens && res.tokens.length ) {
 					allTokens = res.tokens;
 					coinsLoaded = true;
+				} else if ( res && res.noCoins ) {
+					// The key worked; the account just has no wallet on it.
+					coinsError = res.noCoins;
 				} else {
 					coinsError = res && res.error ? res.error : L.coinsError;
 				}

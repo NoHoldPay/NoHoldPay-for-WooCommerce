@@ -71,10 +71,23 @@ class NoHoldPay_Blocks_Support extends AbstractPaymentMethodType {
 	}
 
 	private static function method_data($name, $title, $description, $icon) {
+		$description = wp_strip_all_tags((string) $description);
+
+		// The block checkout renders this string itself and never calls
+		// WC_Payment_Gateway::get_description(), so the shop-manager warning
+		// that the classic checkout picks up from the woocommerce_gateway_
+		// description filter has to be appended here too. Empty for buyers.
+		if (class_exists('NoHoldPay_Gateway')) {
+			$warning = NoHoldPay_Gateway::checkout_warning();
+			if ($warning !== '') {
+				$description = ($description === '') ? $warning : $description . ' ' . $warning;
+			}
+		}
+
 		return array(
 			'name'        => $name,
 			'title'       => wp_strip_all_tags((string) $title),
-			'description' => wp_strip_all_tags((string) $description),
+			'description' => $description,
 			'icon'        => $icon ? esc_url($icon) : '',
 		);
 	}
@@ -92,6 +105,12 @@ class NoHoldPay_Blocks_Support extends AbstractPaymentMethodType {
 		}
 		if (!class_exists('NoHoldPay_Groups')) {
 			require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-groups.php';
+		}
+		// method_data() reads the shop-manager warning off the gateway class,
+		// which is not otherwise guaranteed to be loaded by the time block
+		// registration runs.
+		if (!class_exists('NoHoldPay_Gateway') && class_exists('WC_Payment_Gateway')) {
+			require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-gateway.php';
 		}
 
 		$active = (NoHoldPay_API::get_setting('enabled', 'no') === 'yes') && (NoHoldPay_API::get_api_key() !== '');

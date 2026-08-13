@@ -149,6 +149,262 @@ class NoHoldPay_API {
 		return strpos($host, '.') !== false;
 	}
 
+	/**
+	 * Cap a string to $max BYTES without splitting a multibyte character.
+	 *
+	 * The Merchant API measures the payment description in bytes, so a
+	 * character cap is the wrong tool: a store name written in a multibyte
+	 * script (Japanese, Cyrillic, Greek) is 2-3 bytes per character and can
+	 * pass a character cap while still being rejected. An over-long
+	 * description fails the whole create-payment call, so cap before sending.
+	 *
+	 * @param string $s
+	 * @param int    $max
+	 * @return string
+	 */
+	public static function cap_bytes($s, $max) {
+		$s = (string) $s;
+		if (strlen($s) <= $max) {
+			return $s;
+		}
+		if (function_exists('mb_strcut')) {
+			return trim(mb_strcut($s, 0, $max, 'UTF-8'));
+		}
+		$cut = substr($s, 0, $max);
+		// Drop any trailing continuation bytes (10xxxxxx), then the lead byte
+		// (11xxxxxx) they belonged to, so the tail is never half a character.
+		while ($cut !== '' && (ord($cut[strlen($cut) - 1]) & 0xC0) === 0x80) {
+			$cut = substr($cut, 0, -1);
+		}
+		if ($cut !== '' && (ord($cut[strlen($cut) - 1]) & 0xC0) === 0xC0) {
+			$cut = substr($cut, 0, -1);
+		}
+		return trim($cut);
+	}
+
+	/**
+	 * The buyer's public IP address, or '' when there is no usable one.
+	 *
+	 * The store creates the payment from its own server, so without this the
+	 * API records the STORE's IP as the payer IP for every order.
+	 *
+	 * Only a public, routable address is sent. A LAN or loopback address
+	 * identifies nobody and the API discards it on read anyway, so there is no
+	 * reason to transmit it. Carrier-grade NAT ranges, which real mobile
+	 * buyers arrive on, are deliberately still sent.
+	 *
+	 * NOTE ON TRUST: WooCommerce derives this from X-Real-IP / X-Forwarded-For
+	 * before falling back to the connection address, and does not check that
+	 * the request actually came through a proxy. On a store that is not behind
+	 * one, a buyer can therefore choose the value reported here. It is
+	 * attribution data, the same value WooCommerce already stores on the order,
+	 * and must never be treated as an authenticated fact. Use the
+	 * noholdpay_buyer_ip filter to override the source on an unusual setup, or
+	 * return an empty string to send nothing.
+	 *
+	 * @return string
+	 */
+	public static function buyer_ip() {
+		$ip = '';
+		if (class_exists('WC_Geolocation')) {
+			// Honours the store's own proxy configuration.
+			$ip = (string) WC_Geolocation::get_ip_address();
+		}
+		if ($ip === '' && isset($_SERVER['REMOTE_ADDR'])) {
+			$ip = sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']));
+		}
+
+		/**
+		 * Filter the buyer IP reported with the payment.
+		 *
+		 * @param string $ip The address WooCommerce resolved, possibly empty.
+		 */
+		$ip = (string) apply_filters('noholdpay_buyer_ip', $ip);
+
+		// Validate AFTER the filter: the API rejects a customer_ip that does
+		// not parse, which would fail the whole create-payment call.
+		if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+			return '';
+		}
+
+		return $ip;
+	}
+
+	// ---------------------------------------------------------------------
+	// Payable-coin snapshot
+	//
+	// An API key with no wallet behind it cannot start a payment: the API
+	// answers the create call with a validation error, which the buyer sees
+	// only after filling in checkout and clicking Place Order. The coin
+	// catalogue (GET /chains) is scoped to the key and comes back empty in
+	// exactly that state, so a remembered count lets every surface name the
+	// fault instead of leaving the merchant to guess at a generic failure.
+	// Refreshed from admin context only, so no checkout request ever waits on
+	// this call.
+	// ---------------------------------------------------------------------
+
+	const PAYABLE_SNAPSHOT_OPTION  = 'noholdpay_payable_snapshot';
+	const PAYABLE_SNAPSHOT_TTL     = 21600;  // 6h: refresh when an admin page loads.
+	const PAYABLE_SNAPSHOT_MAX_AGE = 604800; // 7d: past this the count is not trusted.
+	const PAYABLE_SNAPSHOT_TIMEOUT = 8;
+	const PAYABLE_REFRESH_LOCK     = 'noholdpay_payable_check';
+	const PAYABLE_RETRY_BACKOFF    = 900;    // 15m between attempts that answered nothing.
+
+	/**
+	 * Credentials the snapshot was taken with. A changed key or base URL
+	 * invalidates it: the previous key's coin count says nothing about a new one.
+	 *
+	 * @return string
+	 */
+	private static function credentials_fingerprint() {
+		return md5(self::get_api_key() . '|' . self::get_api_url());
+	}
+
+	/**
+	 * @return array|null The snapshot, or null when there is no usable one.
+	 */
+	public static function get_payable_snapshot() {
+		$snap = get_option(self::PAYABLE_SNAPSHOT_OPTION);
+		if (!is_array($snap) || !isset($snap['fingerprint'], $snap['coins'], $snap['checked'])) {
+			return null;
+		}
+		if ($snap['fingerprint'] !== self::credentials_fingerprint()) {
+			return null;
+		}
+		return $snap;
+	}
+
+	/**
+	 * Read the coin catalogue and remember how many coins this key can be paid
+	 * in. Admin context only.
+	 *
+	 * @return int|null The coin count, or null when the catalogue could not be read.
+	 */
+	public static function refresh_payable_snapshot() {
+		// Claim the attempt BEFORE the call. A failed read writes no snapshot,
+		// so without this an unreachable API would make every single admin page
+		// load wait on another request that is going to fail the same way, and
+		// two concurrent page loads would both call out.
+		set_transient(self::PAYABLE_REFRESH_LOCK, 1, self::PAYABLE_RETRY_BACKOFF);
+
+		$result = self::get_chains(self::PAYABLE_SNAPSHOT_TIMEOUT);
+		if (!$result['ok'] || !is_array($result['data'])) {
+			return null;
+		}
+
+		$coins = 0;
+		foreach ($result['data'] as $chain) {
+			if (!empty($chain['coins']) && is_array($chain['coins'])) {
+				$coins += count($chain['coins']);
+			}
+		}
+
+		update_option(self::PAYABLE_SNAPSHOT_OPTION, array(
+			'fingerprint' => self::credentials_fingerprint(),
+			'coins'       => (int) $coins,
+			'checked'     => time(),
+		), false);
+
+		return (int) $coins;
+	}
+
+	/**
+	 * Refresh the snapshot when it is missing or stale. Called from admin
+	 * screens, never from the checkout path.
+	 *
+	 * @return void
+	 */
+	public static function maybe_refresh_payable_snapshot() {
+		if (self::get_api_key() === '') {
+			return;
+		}
+		// An attempt was made recently, whether or not it produced an answer.
+		if (get_transient(self::PAYABLE_REFRESH_LOCK)) {
+			return;
+		}
+		$snap = self::get_payable_snapshot();
+		if (is_array($snap) && (time() - (int) $snap['checked']) < self::PAYABLE_SNAPSHOT_TTL) {
+			return;
+		}
+		self::refresh_payable_snapshot();
+	}
+
+	/**
+	 * False only when a SUCCESSFUL catalogue read said this key has no coin it
+	 * can be paid in. Every uncertain state (never checked, credentials
+	 * changed, API unreachable, snapshot too old to trust) returns true, so an
+	 * outage or a stale record can never raise a false alarm.
+	 *
+	 * This does NOT gate whether the payment methods are offered. A method
+	 * that quietly disappears tells the merchant nothing; the methods stay on
+	 * the checkout and this drives the warnings that name the problem instead.
+	 *
+	 * @return bool
+	 */
+	public static function has_payable_coins() {
+		$snap = self::get_payable_snapshot();
+
+		if ($snap === null) {
+			$payable = true;
+		} elseif ((time() - (int) $snap['checked']) > self::PAYABLE_SNAPSHOT_MAX_AGE) {
+			$payable = true;
+		} else {
+			$payable = ((int) $snap['coins']) > 0;
+		}
+
+		/**
+		 * Filter whether this API key is believed to have a payable coin.
+		 *
+		 * Drives the "no wallet configured" warnings. Return true to silence
+		 * them on a setup where the catalogue reads empty for a reason of your
+		 * own.
+		 *
+		 * @param bool       $payable Whether a payable coin is believed to exist.
+		 * @param array|null $snap    The stored catalogue snapshot, or null.
+		 */
+		return (bool) apply_filters('noholdpay_has_payable_coins', $payable, $snap);
+	}
+
+	/**
+	 * A one-sentence description of the configuration fault that stops this
+	 * store taking a crypto payment, or '' when nothing is known to be wrong.
+	 *
+	 * One source of truth for every surface that reports the problem: the
+	 * gateway settings screen, the admin notice, and the checkout warning
+	 * shown to shop managers. Plain text, no markup, so each caller can escape
+	 * and place it as its own context needs.
+	 *
+	 * @return string
+	 */
+	public static function config_problem() {
+		if (self::get_api_key() === '') {
+			return __('No NoHoldPay API key is set, so no payment can be created.', 'noholdpay-non-custodial-crypto-payments');
+		}
+
+		if (!self::has_payable_coins()) {
+			if (self::get_mode() === 'test') {
+				return __('This API key is valid, but your NoHoldPay account has no wallet on a testnet chain, so no test payment can be created.', 'noholdpay-non-custodial-crypto-payments');
+			}
+			return __('This API key is valid, but your NoHoldPay account has no wallet, so no payment can be created.', 'noholdpay-non-custodial-crypto-payments');
+		}
+
+		return '';
+	}
+
+	/**
+	 * What the merchant should do about config_problem(). Kept separate so the
+	 * checkout warning can stay to one line while the admin surfaces spell the
+	 * fix out.
+	 *
+	 * @return string
+	 */
+	public static function config_problem_fix() {
+		if (self::get_api_key() === '') {
+			return __('Add your API key on the NoHoldPay gateway settings screen.', 'noholdpay-non-custodial-crypto-payments');
+		}
+		return __('Add a wallet under Crypto Wallets in the NoHoldPay dashboard, then save the gateway settings again to re-check.', 'noholdpay-non-custodial-crypto-payments');
+	}
+
 	// ---------------------------------------------------------------------
 	// API calls
 	// ---------------------------------------------------------------------
@@ -161,12 +417,12 @@ class NoHoldPay_API {
 		return self::request('GET', '/api/v1/payments/' . rawurlencode($id));
 	}
 
-	public static function get_chains() {
-		return self::request('GET', '/api/v1/chains');
-	}
-
-	public static function test_connection() {
-		return self::request('GET', '/api/v1/payments?per_page=1');
+	/**
+	 * @param int $timeout Optional override in seconds (0 = the default).
+	 * @return array
+	 */
+	public static function get_chains($timeout = 0) {
+		return self::request('GET', '/api/v1/chains', null, $timeout);
 	}
 
 	/**
@@ -176,9 +432,10 @@ class NoHoldPay_API {
 	 * @param string     $method
 	 * @param string     $path
 	 * @param array|null $body
+	 * @param int        $timeout Seconds; 0 uses HTTP_TIMEOUT.
 	 * @return array
 	 */
-	public static function request($method, $path, $body = null) {
+	public static function request($method, $path, $body = null, $timeout = 0) {
 		$result = array(
 			'ok'      => false,
 			'status'  => 0,
@@ -198,7 +455,7 @@ class NoHoldPay_API {
 
 		$args = array(
 			'method'  => $method,
-			'timeout' => self::HTTP_TIMEOUT,
+			'timeout' => ((int) $timeout > 0) ? (int) $timeout : self::HTTP_TIMEOUT,
 			'headers' => array(
 				'Authorization' => 'Bearer ' . $key,
 				'Accept'        => 'application/json',
