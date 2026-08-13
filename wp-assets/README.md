@@ -56,11 +56,58 @@ placed in this `/assets` folder. Capture these on a real store, in order:
 
 ## Publishing to WordPress.org SVN (after approval)
 
+Check out the repo ROOT, not just `trunk/`, so `trunk` and the tag folders are
+in one working copy:
+
 ```
-svn co https://plugins.svn.wordpress.org/YOUR-SLUG
-# copy the plugin code into trunk/ (NOT this wp-assets folder)
-# copy a tagged copy into tags/1.1.0/
-# copy these files + screenshots into assets/
+svn co https://plugins.svn.wordpress.org/noholdpay-non-custodial-crypto-payments noholdpay-svn
+```
+
+### Cutting a release
+
+```
+# stage from the built zip, never by copying this working directory
+# (a raw copy carries .DS_Store and the build zip into the repo)
+./wp-assets/build-zip.sh
+# unpack the zip into trunk/, then copy trunk/ into tags/<version>/
+# copy the banner + icon files here, plus screenshot-1..5.png, into assets/
 svn add --force trunk tags assets
-svn ci -m "Release 1.1.0"
+svn ci -m "Release <version>"
 ```
+
+Screenshots go in the TOP-LEVEL `assets/` directory, lowercase
+`screenshot-1.png` through `screenshot-5.png`, matched in order to the
+`== Screenshots ==` captions in `readme.txt`. Never in `trunk/assets` or
+`tags/<version>/assets`.
+
+### Changing only readme fields (Tested up to, description, changelog prose)
+
+The directory reads ONLY the `Stable tag:` line from `trunk/readme.txt`. Every
+displayed field, including `Tested up to`, is read from the readme in the
+folder that line points at. Editing `trunk/readme.txt` alone changes nothing
+on the plugin page.
+
+So edit BOTH copies, identically, in one commit:
+
+```
+# edit trunk/readme.txt AND tags/<stable-tag>/readme.txt
+svn stat                                        # expect exactly those two files
+diff trunk/readme.txt tags/<stable-tag>/readme.txt   # expect no output
+svn ci -m "Update Tested up to for WordPress X.Y"
+```
+
+No version bump and no new tag folder is needed for a readme-only change, and
+`Stable tag:` itself must not move. Anything that edits a PHP or JS file is a
+code change and does need a new version and a new tag folder. One commit per
+change: each push rebuilds every zip.
+
+Allow up to a few hours for the directory to re-parse. Verify with:
+
+```
+curl -s "https://api.wordpress.org/plugins/info/1.0/noholdpay-non-custodial-crypto-payments.json" \
+  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['version'], d['tested'])"
+```
+
+Note that the `tested` value comes back as the current patch release of the
+branch you declared (declaring `7.1` reports as `7.1.x`). Write the major only.
+A patch-level value in `readme.txt` is itself a Plugin Check error.

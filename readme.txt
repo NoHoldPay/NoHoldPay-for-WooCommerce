@@ -2,7 +2,7 @@
 Contributors: noholdpay
 Tags: cryptocurrency, bitcoin, ethereum, payments, woocommerce
 Requires at least: 5.6
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
 Stable tag: 1.2.0
 License: GPLv2 or later
@@ -42,7 +42,7 @@ This plugin relies on the third-party service below. It contacts the service onl
 
 This is the non-custodial payment processor the plugin integrates with. It is required for the plugin to work. You create a NoHoldPay account and connect it with an API key. The plugin contacts this API in these cases:
 
-* When a buyer places an order with a NoHoldPay method, to create the crypto payment. Data sent: the order total and currency, your store order id, an order description (your order number and store name), the order-received and checkout return URLs (only when those are public URLs), the buyer's billing email address when present, and the buyer's IP address (the same one WooCommerce already records on the order; it is what the processor uses to attribute the payment to its payer). Your API key is sent as a bearer credential. No card or bank details are involved.
+* When a buyer places an order with a NoHoldPay method, to create the crypto payment. Data sent: the order total and currency, your store order id, an order description (your order number and store name), the order-received and checkout return URLs (only when those are public URLs), the buyer's billing email address when present, and the buyer's IP address, but only when it is public and routable (the same one WooCommerce already records on the order, and what the processor uses to attribute the payment to its payer). Your API key is sent as a bearer credential. No card or bank details are involved.
 * When a signed webhook reports a payment as confirmed, to independently re-read that payment and re-verify its amount, currency and order before the order is marked paid. Data sent: the NoHoldPay payment id and your API key.
 * On the gateway settings screen, and periodically while an administrator is in the admin area, to read the list of coins your API key can accept (this is what tells the plugin whether a wallet is configured). Data sent: your API key.
 
@@ -103,7 +103,7 @@ This means the NoHoldPay API declined to create the payment. If you are logged i
 * Verified against WooCommerce 10.9 and PHP 7.4 through 8.5.
 * Order notes are now written for the detected, confirming and underpaid stages. These map to the same order status the order is already in, so the whole pre-confirmation trail, including an underpayment, was previously invisible on the order.
 * Hardening: before an order is marked paid, the confirmed payment must be one this store created for that order. Two stores sharing an API key with overlapping order numbers could previously fulfil each other's orders.
-* Fix: a coin group's chosen default coin had no effect, because the API resolves the default from its own catalogue order rather than the order coins are sent in. Unrestricted groups now open on the chosen coin; restricted groups cannot, and the builder says so.
+* Fix: a coin group's chosen default coin had no effect, because the API resolves the default from its own catalogue order rather than the order coins are sent in. Unrestricted groups now open on the chosen coin. Restricted groups cannot, and the builder says so.
 * Removed an unused connection-test endpoint that no screen ever called.
 
 = 1.1.1 =
