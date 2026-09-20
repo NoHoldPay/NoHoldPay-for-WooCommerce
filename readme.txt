@@ -4,7 +4,7 @@ Tags: cryptocurrency, bitcoin, ethereum, payments, woocommerce
 Requires at least: 5.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -93,6 +93,17 @@ This means the NoHoldPay API declined to create the payment. If you are logged i
 
 == Changelog ==
 
+= 1.3.0 =
+* One order now keeps one payment. Every press of the pay button used to open a new crypto checkout, and a repeat for the same order was deliberately retried under a modified reference, so a buyer who returned to an unfinished order left a row of live payments behind for the merchant to read past. A buyer coming back is now returned to the checkout they already have, which also means they still see the amount they were first quoted. A new one is opened only when the old cannot serve: the order total or currency changed, a different coin group was chosen, or the quote has run out.
+* Fix: the payment method icon no longer renders at full size at the checkout. WooCommerce outputs the gateway icon with no dimensions and relies on its classic stylesheet to cap it, which a block theme does not load, so the 256px mark was drawn at full height in the payment list. Group logos of any shape are constrained by height only, so none are distorted.
+* New: a buyer who closes the tab or loses the checkout link now gets an email with a button to come back and finish paying. WooCommerce sends nothing of its own for an order that is only awaiting payment, so until now an interrupted checkout was simply lost. The button goes straight to the payment page for that order rather than back through the store, so it resumes the same payment at the amount already quoted; once that quote has run out it returns the buyer to the store for a fresh one. Switch it on or off under the gateway settings; edit the wording under WooCommerce > Settings > Emails.
+* A buyer can now resume payment whatever awaiting status you use. WooCommerce only lets an order be paid from Pending payment or Failed, so its own pay-for-order link was refused on stores using On hold. It is now permitted for this gateway's orders, and only for a status that does not already mean paid or finished.
+* New installs now place an order in Pending payment rather than On hold while the buyer completes the crypto checkout. On hold tells a buyer their order needs review, which is not what is happening. Existing stores keep the status they already have; change it under Awaiting Payment Status.
+* Stock is now committed as soon as a payment is seen on-chain. Under Pending payment, WooCommerce protects stock only with the temporary checkout reservation, which expires after your Hold stock window (60 minutes by default) and is never renewed - but a crypto payment can arrive later than that, and confirmations add more time still, six Bitcoin blocks being about an hour on their own. Without this the reservation could lapse, the item be sold to someone else, and the eventual payment take stock below zero. On hold already reduced stock at checkout and is unaffected.
+* An order still waiting on a blockchain is no longer cancelled by WooCommerce's unpaid-order cleanup, which with Hold stock enabled cancels orders left in Pending payment past that window. Buyers were shown a cancelled order while their funds were on the way. The reprieve ends once the payment can no longer be credited, so an abandoned order is still cleaned up. Other payment methods are untouched.
+* Fix: the order note carrying the payment id is no longer lost. WooCommerce records a note only on a real status change, so the note was dropped whenever the order was already in the configured awaiting status.
+* Verified against WooCommerce 11.1.
+
 = 1.2.1 =
 * Compatible with WordPress 7.1, with no code change needed. The plugin loads no jQuery UI, uses no media library or editor components, and adds no toolbar items, and its block checkout method reads only globals and inline styles, so the newly iframed post editor does not reach it.
 * The External services section now states that the buyer's IP address is sent only when it is public and routable, which is what the plugin has always done.
@@ -125,6 +136,9 @@ This means the NoHoldPay API declined to create the payment. If you are logged i
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+A buyer who does not finish paying now gets an email to come back, and returning no longer opens a second payment for the same order. New installs place orders in Pending payment rather than On hold; existing stores keep the status they already have. Recommended for all users.
 
 = 1.2.1 =
 Compatibility with WordPress 7.1. No functional change, so there is nothing to reconfigure.

@@ -223,7 +223,10 @@ class NoHoldPay_Webhook {
 		$order_id = $order->get_id();
 
 		$paid      = NoHoldPay_API::get_setting('status_confirmed', 'processing');
-		$pending   = NoHoldPay_API::get_setting('status_pending', 'on-hold');
+		// Fallback must stay identical to the one the gateway uses when it creates
+		// the checkout, or a store that never saved its settings would have its
+		// orders opened in one status and advanced into another.
+		$pending   = NoHoldPay_API::get_setting('status_pending', 'pending');
 		$failed    = NoHoldPay_API::get_setting('status_failed', 'cancelled');
 		$refunded  = NoHoldPay_API::get_setting('status_refunded', 'refunded');
 
@@ -274,6 +277,30 @@ class NoHoldPay_Webhook {
 				NoHoldPay_API::log('warn', 'Settled order ' . $order_id . ' received "' . $status . '"; status kept at ' . $current . ', recorded a note.');
 				return true;
 			}
+		}
+
+		// Commit inventory as soon as the payment is visible on-chain, BEFORE the
+		// idempotency return below: detected, confirming and underpaid all map to
+		// the awaiting status the order is already in, so they leave through it.
+		//
+		// Under the default Pending payment status WooCommerce protects stock only
+		// with the temporary checkout reservation, which expires after the store's
+		// Hold stock window (60 minutes by default) and is never renewed. A crypto
+		// payment routinely outlives that: the buyer has the whole checkout window
+		// to send, and confirmations add more time on top - six Bitcoin blocks is
+		// about an hour by itself. Once the reservation lapses the item can be sold
+		// to someone else, and the eventual payment_complete reduces stock below
+		// zero. Reducing here is what the On hold status does at checkout time,
+		// deferred to the point where there is real evidence of payment.
+		//
+		// Safe to run repeatedly: wc_maybe_reduce_stock_levels checks the order's
+		// own stock-reduced flag, so the later payment_complete does not reduce a
+		// second time, a store configured to use On hold has already reduced and
+		// this no-ops, and a cancellation restores it through the matching
+		// wc_maybe_increase_stock_levels guard.
+		if (function_exists('wc_maybe_reduce_stock_levels')
+			&& in_array($status, array('payment_detected', 'confirming', 'underpaid', 'confirmed'), true)) {
+			wc_maybe_reduce_stock_levels($order_id);
 		}
 
 		// Idempotency: repeated deliveries that map to the current status make no

@@ -20,6 +20,11 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 	/** How many payment ids an order remembers for webhook ownership checks. */
 	const MAX_TRACKED_PAYMENT_IDS = 20;
 
+	// Do not hand a returning buyer a checkout with less than this left on it.
+	// Below the margin the quote is about to lapse mid-payment, so opening a
+	// fresh one is kinder than sending them to a page that dies as they read it.
+	const REUSE_MIN_REMAINING_SECONDS = 120;
+
 	public function __construct() {
 		$this->id                 = NOHOLDPAY_GATEWAY_ID;
 		$this->method_title       = __('NoHoldPay - Non-custodial crypto payments', 'noholdpay-non-custodial-crypto-payments');
@@ -242,10 +247,18 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 				'desc_tip'    => true,
 			),
 			'status_pending' => array(
-				'title'   => __('Awaiting Payment Status', 'noholdpay-non-custodial-crypto-payments'),
-				'type'    => 'select',
-				'options' => $statuses,
-				'default' => 'on-hold',
+				'title'       => __('Awaiting Payment Status', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'select',
+				'options'     => $statuses,
+				'description' => __('Where the order waits while the buyer completes the crypto checkout. "Pending payment" is the WooCommerce status for an order whose payment has not been made yet, so it is what a buyer should see, and it is the status WooCommerce lets a buyer return to and pay. "On hold" reads to a buyer as though their order needs review, and WooCommerce will not let them resume payment from it unless this plugin is active to permit it. Stock is protected either way: on hold reduces stock straight away, and pending payment holds it for the checkout window and then commits it as soon as the payment is seen on-chain.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'pending',
+			),
+			'resume_email' => array(
+				'title'       => __('Resume Payment Email', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'checkbox',
+				'label'       => __('Email the buyer a link to finish paying', 'noholdpay-non-custodial-crypto-payments'),
+				'description' => __('Sent once, as soon as the crypto checkout opens, so a buyer who closes the tab or loses the link can come back and pay. WooCommerce sends no email of its own for an order that is only awaiting payment, so without this the buyer has nothing to return to. The link asks for a fresh exchange rate when it is clicked, so it keeps working after the original checkout goes stale. Wording lives under WooCommerce > Settings > Emails, where the email can also be switched off; it is sent only when both switches are on.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'yes',
 			),
 			'status_confirmed' => array(
 				'title'       => __('Confirmed (Paid) Status', 'noholdpay-non-custodial-crypto-payments'),
@@ -348,6 +361,37 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		$currency = $order->get_currency();
 		$amount   = wc_format_decimal($order->get_total(), wc_get_price_decimals());
 
+		// Return a buyer to the checkout they already have instead of opening
+		// another one. Every submission used to create a payment, and a repeat
+		// for the same order reference was deliberately retried under a suffixed
+		// reference, so a buyer who came back through the resume link, the My
+		// Account order list, or simply pressed pay twice left a trail of live
+		// quotes for one order. The merchant then had to read past all of them to
+		// see which was real. Reuse also preserves the rate lock: the buyer sees
+		// the amount they were originally quoted, not a re-quote at a new rate.
+		//
+		// Only reused while the quote still stands for THIS order as it is now.
+		// The key folds in the gateway, so picking a different coin group opens a
+		// checkout for that group's coins, and the amount and currency, so an
+		// edited order never sends the buyer to a stale total.
+		$reuse_key = self::quote_key($order, $amount, $currency);
+		$live_url  = (string) $order->get_meta('_noholdpay_checkout_url');
+		$live_exp  = (int) $order->get_meta('_noholdpay_expires_at');
+		if (
+			$live_url !== ''
+			&& $reuse_key !== ''
+			&& $order->get_meta('_noholdpay_quote_key') === $reuse_key
+			// Small margin so a buyer is never handed a checkout about to expire
+			// as they arrive.
+			&& $live_exp > (time() + self::REUSE_MIN_REMAINING_SECONDS)
+		) {
+			NoHoldPay_API::log('info', 'Order ' . $order_id . ': reusing live payment ' . $order->get_meta('_noholdpay_payment_id') . ' instead of creating another.');
+			return array(
+				'result'   => 'success',
+				'redirect' => $live_url,
+			);
+		}
+
 		// The API caps the description at 200 BYTES and rejects the whole call
 		// past it, so cap here: a long store name, or a short one written in a
 		// multibyte script, would otherwise fail every checkout.
@@ -444,15 +488,23 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 
 		$payment = $result['data'];
 
-		$pending_status = NoHoldPay_API::get_setting('status_pending', 'on-hold');
-		$order->update_status(
-			$pending_status,
-			sprintf(
-				/* translators: %s: payment id */
-				__('NoHoldPay checkout created. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
-				$payment['id']
-			)
-		);
+		$pending_status = NoHoldPay_API::get_setting('status_pending', NOHOLDPAY_DEFAULT_PENDING_STATUS);
+		// The note is recorded directly rather than handed to update_status(),
+		// which keeps it only on a real status TRANSITION and silently drops it
+		// otherwise. Two cases land there: the order is already in the configured
+		// awaiting status (the normal case, since WooCommerce creates checkout
+		// orders as pending), and a configured status WooCommerce no longer knows,
+		// which set_status() coerces back to pending AFTER any comparison we could
+		// make. Writing the note unconditionally covers both, so the payment id is
+		// always traceable from the order.
+		$order->add_order_note(sprintf(
+			/* translators: %s: payment id */
+			__('NoHoldPay checkout created. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
+			$payment['id']
+		));
+		if ($order->get_status() !== $pending_status) {
+			$order->update_status($pending_status);
+		}
 		// Keep every payment id this store created for the order, not just the
 		// latest: an order-reference conflict spawns a second payment above,
 		// and the buyer may still pay the first. The webhook checks membership
@@ -469,14 +521,92 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		}
 		$order->update_meta_data('_noholdpay_payment_ids', $known);
 		$order->update_meta_data('_noholdpay_payment_id', $payment['id']);
+		// The hosted checkout for this payment, so a later visit can be sent
+		// straight back to it rather than opening a second one.
+		$order->update_meta_data('_noholdpay_checkout_url', esc_url_raw((string) $payment['checkout_url']));
+		$order->update_meta_data('_noholdpay_quote_key', self::quote_key($order, $amount, $currency));
+		// The API reports when this quote stops being payable. Stored as a Unix
+		// timestamp so the unpaid-order cleanup can tell an order that is still
+		// legitimately waiting on a blockchain from one that is simply abandoned,
+		// without the plugin guessing a window per chain. Absent or unparseable
+		// leaves the meta unset and the cleanup falls back to the order date.
+		if (!empty($payment['expires_at'])) {
+			$expires_ts = strtotime((string) $payment['expires_at']);
+			if ($expires_ts) {
+				$order->update_meta_data('_noholdpay_expires_at', (string) $expires_ts);
+			}
+		}
 		$order->save();
 
 		NoHoldPay_API::log('info', 'Created payment ' . $payment['id'] . ' for order ' . $order_id . ' (' . $amount . ' ' . $currency . ').');
+
+		self::maybe_send_resume_email($order);
 
 		return array(
 			'result'   => 'success',
 			'redirect' => $payment['checkout_url'],
 		);
+	}
+
+	/**
+	 * Identity of the quote a stored checkout URL belongs to.
+	 *
+	 * Reusing a checkout is only safe while it still represents this order as it
+	 * stands, so the key folds in everything a change of which would make the old
+	 * checkout wrong: the gateway (each coin group offers its own coins), and the
+	 * amount and currency.
+	 *
+	 * @param WC_Order $order
+	 * @param string   $amount
+	 * @param string   $currency
+	 * @return string
+	 */
+	protected static function quote_key($order, $amount, $currency) {
+		return sha1(implode('|', array(
+			(string) $order->get_payment_method(),
+			(string) $amount,
+			(string) $currency,
+		)));
+	}
+
+	/**
+	 * Email the buyer a link they can use to come back and finish paying.
+	 *
+	 * Sent at most once per order. The link is WooCommerce's pay-for-order URL,
+	 * which asks this gateway for a fresh quote when it is clicked, so a single
+	 * email keeps working for as long as the order is payable and re-sending on
+	 * every checkout attempt would only be noise. Failure is never allowed to
+	 * break the redirect to the checkout: the buyer is mid-payment.
+	 *
+	 * @param WC_Order $order
+	 * @return void
+	 */
+	protected static function maybe_send_resume_email($order) {
+		if (NoHoldPay_API::get_setting('resume_email', 'yes') !== 'yes') {
+			return;
+		}
+		if ($order->get_meta('_noholdpay_resume_email_sent') === 'yes') {
+			return;
+		}
+		if (!$order->get_billing_email()) {
+			return;
+		}
+
+		// Claim the slot before sending. A send that throws must not leave the
+		// order eligible for an email on every later checkout attempt.
+		$order->update_meta_data('_noholdpay_resume_email_sent', 'yes');
+		$order->save();
+
+		try {
+			// Instantiating the mailer is what registers the email class, and
+			// therefore the action below.
+			if (function_exists('WC')) {
+				WC()->mailer();
+			}
+			do_action('noholdpay_awaiting_payment_notification', $order->get_id(), $order);
+		} catch (Exception $e) {
+			NoHoldPay_API::log('warn', 'Resume-payment email failed for order ' . $order->get_id() . ': ' . $e->getMessage());
+		}
 	}
 
 	// ---------------------------------------------------------------------
