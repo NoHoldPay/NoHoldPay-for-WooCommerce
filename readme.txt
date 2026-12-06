@@ -2,9 +2,9 @@
 Contributors: noholdpay
 Tags: cryptocurrency, bitcoin, ethereum, payments, woocommerce
 Requires at least: 5.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -93,6 +93,9 @@ This means the NoHoldPay API declined to create the payment. If you are logged i
 
 == Changelog ==
 
+= 1.3.1 =
+* Verified with WordPress 7.2 RC5, WooCommerce 11.3.1 and PHP 8.6.0.
+
 = 1.3.0 =
 * One order now keeps one payment. Every press of the pay button used to open a new crypto checkout, and a repeat for the same order was deliberately retried under a modified reference, so a buyer who returned to an unfinished order left a row of live payments behind for the merchant to read past. A buyer coming back is now returned to the checkout they already have, which also means they still see the amount they were first quoted. A new one is opened only when the old cannot serve: the order total or currency changed, a different coin group was chosen, or the quote has run out.
 * Fix: the payment method icon no longer renders at full size at the checkout. WooCommerce outputs the gateway icon with no dimensions and relies on its classic stylesheet to cap it, which a block theme does not load, so the 256px mark was drawn at full height in the payment list. Group logos of any shape are constrained by height only, so none are distorted.
@@ -136,6 +139,9 @@ This means the NoHoldPay API declined to create the payment. If you are logged i
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.3.1 =
+Compatibility update for WordPress 7.2 and WooCommerce 11.3.1.
 
 = 1.3.0 =
 A buyer who does not finish paying now gets an email to come back, and returning no longer opens a second payment for the same order. New installs place orders in Pending payment rather than On hold; existing stores keep the status they already have. Recommended for all users.
