@@ -10,6 +10,9 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
+// See the note in class-noholdpay-gateway.php.
+require_once __DIR__ . '/class-noholdpay-coins.php';
+
 class NoHoldPay_Group_Gateway extends WC_Payment_Gateway {
 
 	/** @var array */
@@ -24,7 +27,7 @@ class NoHoldPay_Group_Gateway extends WC_Payment_Gateway {
 			__('NoHoldPay: %s', 'noholdpay-non-custodial-crypto-payments'),
 			$group['name']
 		);
-		$this->method_description = __('A NoHoldPay coin group. Manage groups on the NoHoldPay gateway settings.', 'noholdpay-non-custodial-crypto-payments');
+		$this->method_description = __('A coin group. Edit it in the NoHoldPay settings.', 'noholdpay-non-custodial-crypto-payments');
 		$this->has_fields         = false;
 		$this->supports           = array('products');
 
@@ -36,7 +39,7 @@ class NoHoldPay_Group_Gateway extends WC_Payment_Gateway {
 		$this->init_settings();
 
 		$this->title       = $group['name'];
-		$this->description = isset($group['description']) ? $group['description'] : '';
+		$this->description = isset($group['description']) ? NoHoldPay_Coins::fill($group['description'], $group['tokens']) : '';
 
 		// Available only when the base gateway is enabled AND this group's own
 		// toggle is on.
@@ -71,8 +74,8 @@ class NoHoldPay_Group_Gateway extends WC_Payment_Gateway {
 		$url = admin_url('admin.php?page=wc-settings&tab=checkout&section=' . NOHOLDPAY_GATEWAY_ID);
 		echo '<p>' . sprintf(
 			/* translators: %s: settings link */
-			esc_html__('This coin group is configured on the %s settings.', 'noholdpay-non-custodial-crypto-payments'),
-			'<a href="' . esc_url($url) . '">' . esc_html__('NoHoldPay gateway', 'noholdpay-non-custodial-crypto-payments') . '</a>'
+			esc_html__('Edit this coin group in the %s.', 'noholdpay-non-custodial-crypto-payments'),
+			'<a href="' . esc_url($url) . '">' . esc_html__('NoHoldPay settings', 'noholdpay-non-custodial-crypto-payments') . '</a>'
 		) . '</p>';
 	}
 }

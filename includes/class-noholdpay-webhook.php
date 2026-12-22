@@ -50,6 +50,53 @@ class NoHoldPay_Webhook {
 		update_option('noholdpay_db_version', NOHOLDPAY_VERSION);
 	}
 
+	/** Option holding the last signed webhook that was turned away. */
+	const REJECTED_OPTION = 'noholdpay_webhook_rejected';
+
+	/** At most one write a minute: the endpoint is public. */
+	const REJECTED_INTERVAL = 60;
+
+	/**
+	 * When the last webhook was accepted, for the settings screen.
+	 *
+	 * @return int Unix time, 0 when there has been none.
+	 */
+	public static function last_accepted() {
+		global $wpdb;
+		$table = esc_sql($wpdb->prefix . 'noholdpay_webhook_delivery');
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifier from $wpdb->prefix + fixed suffix; no values. Settings screen only.
+		$date = $wpdb->get_var("SELECT MAX(date_added) FROM `{$table}`");
+		return $date ? (int) strtotime($date . ' UTC') : 0;
+	}
+
+	/**
+	 * The last webhook that was turned away, for the settings screen.
+	 *
+	 * @return array{time: int, reason: string}
+	 */
+	public static function last_rejected() {
+		$saved = get_option(self::REJECTED_OPTION);
+		return array(
+			'time'   => (is_array($saved) && isset($saved['time'])) ? (int) $saved['time'] : 0,
+			'reason' => (is_array($saved) && isset($saved['reason'])) ? (string) $saved['reason'] : '',
+		);
+	}
+
+	/**
+	 * Only the kind of failure is kept, never anything from the request.
+	 *
+	 * @param string $reason
+	 * @return void
+	 */
+	private static function record_rejected($reason) {
+		$last = self::last_rejected();
+		if (time() - $last['time'] < self::REJECTED_INTERVAL) {
+			return;
+		}
+		$kind = strtok($reason, ':');
+		update_option(self::REJECTED_OPTION, array('time' => time(), 'reason' => (string) $kind), false);
+	}
+
 	public static function init() {
 		add_action('rest_api_init', function () {
 			register_rest_route('noholdpay/v1', '/webhook', array(
@@ -110,6 +157,10 @@ class NoHoldPay_Webhook {
 		if ($reason !== '') {
 			$detail = 'signature header ' . ($signature === '' ? 'MISSING' : 'present') . ', body ' . strlen($raw) . ' bytes';
 			NoHoldPay_API::log('warn', 'Webhook rejected (' . $reason . '); ' . $detail . '.');
+			// Without a signature header it is a stray visitor, not a webhook.
+			if ($signature !== '') {
+				self::record_rejected($reason);
+			}
 			// Reason first so it survives snippet truncation in the dashboard.
 			return new WP_REST_Response($reason . ' (invalid signature)', 401);
 		}
@@ -163,7 +214,7 @@ class NoHoldPay_Webhook {
 			if ($status === 'confirmed') {
 				$probe->add_order_note(sprintf(
 					/* translators: %s: payment id */
-					__('A NoHoldPay payment reported as confirmed does not belong to this order and was ignored. This usually means two stores share one API key. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
+					__('Ignored a payment that does not belong to this order. Check if another store uses the same API key. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
 					$payment_ref
 				));
 			}
@@ -334,7 +385,7 @@ class NoHoldPay_Webhook {
 			if ($verdict === 'config') {
 				$order->add_order_note(sprintf(
 					/* translators: %s: payment id */
-					__('NoHoldPay reported this payment confirmed, but it could not be independently re-verified (check the API key and its mode). The order was NOT marked paid. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
+					__('This order was not marked paid, because the payment could not be verified. Check your API key. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
 					$payment_ref
 				));
 				NoHoldPay_API::log('error', 'Order ' . $order_id . ': confirmed webhook could not be re-verified; NOT fulfilled, manual review required.');
@@ -343,7 +394,7 @@ class NoHoldPay_Webhook {
 			if ($verdict !== 'ok') {
 				$order->add_order_note(sprintf(
 					/* translators: %s: payment id */
-					__('NoHoldPay reported this payment confirmed, but server-side re-verification of the amount/currency/order did not match. The order was NOT marked paid. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
+					__('This order was not marked paid, because the payment details do not match it. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
 					$payment_ref
 				));
 				NoHoldPay_API::log('error', 'Order ' . $order_id . ': confirmed webhook FAILED re-verification (' . $verdict . '); NOT fulfilled.');

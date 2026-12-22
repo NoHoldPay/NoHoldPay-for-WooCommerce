@@ -14,6 +14,8 @@ if (!defined('ABSPATH')) {
 
 use Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType;
 
+require_once __DIR__ . '/class-noholdpay-coins.php';
+
 class NoHoldPay_Blocks_Support extends AbstractPaymentMethodType {
 
 	/** @var string */
@@ -64,30 +66,17 @@ class NoHoldPay_Blocks_Support extends AbstractPaymentMethodType {
 		wp_register_script(
 			'noholdpay-blocks',
 			NOHOLDPAY_PLUGIN_URL . 'assets/js/noholdpay-blocks.js',
-			array('wc-blocks-registry', 'wp-element', 'wp-html-entities'),
+			array('wc-blocks-registry', 'wp-element', 'wp-html-entities', 'wp-data'),
 			NOHOLDPAY_VERSION,
 			true
 		);
 	}
 
 	private static function method_data($name, $title, $description, $icon) {
-		$description = wp_strip_all_tags((string) $description);
-
-		// The block checkout renders this string itself and never calls
-		// WC_Payment_Gateway::get_description(), so the shop-manager warning
-		// that the classic checkout picks up from the woocommerce_gateway_
-		// description filter has to be appended here too. Empty for buyers.
-		if (class_exists('NoHoldPay_Gateway')) {
-			$warning = NoHoldPay_Gateway::checkout_warning();
-			if ($warning !== '') {
-				$description = ($description === '') ? $warning : $description . ' ' . $warning;
-			}
-		}
-
 		return array(
 			'name'        => $name,
 			'title'       => wp_strip_all_tags((string) $title),
-			'description' => $description,
+			'description' => wp_strip_all_tags((string) $description),
 			'icon'        => $icon ? esc_url($icon) : '',
 		);
 	}
@@ -106,16 +95,18 @@ class NoHoldPay_Blocks_Support extends AbstractPaymentMethodType {
 		if (!class_exists('NoHoldPay_Groups')) {
 			require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-groups.php';
 		}
-		// method_data() reads the shop-manager warning off the gateway class,
-		// which is not otherwise guaranteed to be loaded by the time block
-		// registration runs.
+		if (!class_exists('NoHoldPay_Adjustment')) {
+			require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-adjustment.php';
+		}
+		// is_active() asks the gateway class whether the method is available, and
+		// it is not otherwise guaranteed to be loaded by this point.
 		if (!class_exists('NoHoldPay_Gateway') && class_exists('WC_Payment_Gateway')) {
 			require_once NOHOLDPAY_PLUGIN_DIR . 'includes/class-noholdpay-gateway.php';
 		}
 
 		$active = (NoHoldPay_API::get_setting('enabled', 'no') === 'yes') && (NoHoldPay_API::get_api_key() !== '');
-		$title  = NoHoldPay_API::get_setting('title', __('Pay with crypto', 'noholdpay-non-custodial-crypto-payments'));
-		$desc   = NoHoldPay_API::get_setting('description', '');
+		$title  = NoHoldPay_API::get_setting('title', __('Pay with crypto via NoHoldPay', 'noholdpay-non-custodial-crypto-payments'));
+		$desc   = NoHoldPay_Coins::fill(NoHoldPay_API::get_setting('description', ''));
 		$groups = NoHoldPay_Groups::load();
 
 		$methods = array();
@@ -133,7 +124,7 @@ class NoHoldPay_Blocks_Support extends AbstractPaymentMethodType {
 				$methods[] = self::method_data(
 					'noholdpay_grp_' . $g['id'],
 					$g['name'],
-					isset($g['description']) ? $g['description'] : '',
+					isset($g['description']) ? NoHoldPay_Coins::fill($g['description'], $g['tokens']) : '',
 					// The group's own logo if set, else the official NoHoldPay mark.
 					!empty($g['image']) ? $g['image'] : NOHOLDPAY_MARK_URL
 				);
@@ -144,7 +135,11 @@ class NoHoldPay_Blocks_Support extends AbstractPaymentMethodType {
 		}
 
 		self::register_script();
-		wp_localize_script('noholdpay-blocks', 'noholdpayBlocksData', array('methods' => $methods));
+		wp_localize_script('noholdpay-blocks', 'noholdpayBlocksData', array(
+			'methods'  => $methods,
+			// Methods with a discount or fee, whose totals depend on being chosen.
+			'adjusted' => array_keys(NoHoldPay_Adjustment::active_rules()),
+		));
 
 		foreach ($methods as $m) {
 			$registry->register(new self($m['name'], $active));

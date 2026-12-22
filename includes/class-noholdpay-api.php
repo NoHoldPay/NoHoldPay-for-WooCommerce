@@ -292,20 +292,34 @@ class NoHoldPay_API {
 			return null;
 		}
 
-		$coins = 0;
+		$coins   = 0;
+		$symbols = array();
 		foreach ($result['data'] as $chain) {
 			if (!empty($chain['coins']) && is_array($chain['coins'])) {
-				$coins += count($chain['coins']);
+				$coins  += count($chain['coins']);
+				$symbols = array_merge($symbols, array_column($chain['coins'], 'symbol'));
 			}
 		}
 
+		self::remember_payable_coins($coins, $symbols);
+
+		return (int) $coins;
+	}
+
+	/**
+	 * Store how many coins the current key can be paid in, and which.
+	 *
+	 * @param int   $coins
+	 * @param array $symbols Repeats are fine: one coin can be on several chains.
+	 * @return void
+	 */
+	public static function remember_payable_coins($coins, $symbols) {
 		update_option(self::PAYABLE_SNAPSHOT_OPTION, array(
 			'fingerprint' => self::credentials_fingerprint(),
 			'coins'       => (int) $coins,
+			'symbols'     => array_values(array_unique(array_filter($symbols, 'is_string'))),
 			'checked'     => time(),
 		), false);
-
-		return (int) $coins;
 	}
 
 	/**
@@ -323,7 +337,8 @@ class NoHoldPay_API {
 			return;
 		}
 		$snap = self::get_payable_snapshot();
-		if (is_array($snap) && (time() - (int) $snap['checked']) < self::PAYABLE_SNAPSHOT_TTL) {
+		// One from before the symbols were stored is refreshed straight away.
+		if (is_array($snap) && isset($snap['symbols']) && (time() - (int) $snap['checked']) < self::PAYABLE_SNAPSHOT_TTL) {
 			return;
 		}
 		self::refresh_payable_snapshot();
@@ -366,43 +381,78 @@ class NoHoldPay_API {
 	}
 
 	/**
-	 * A one-sentence description of the configuration fault that stops this
-	 * store taking a crypto payment, or '' when nothing is known to be wrong.
+	 * What is wrong with the setup and what it means, or '' when nothing is known
+	 * to be wrong. Plain text.
 	 *
-	 * One source of truth for every surface that reports the problem: the
-	 * gateway settings screen, the admin notice, and the checkout warning
-	 * shown to shop managers. Plain text, no markup, so each caller can escape
-	 * and place it as its own context needs.
+	 * For the settings screen and the admin notice only. Never shown at checkout,
+	 * where it would tell buyers about the store's setup.
 	 *
 	 * @return string
 	 */
 	public static function config_problem() {
-		if (self::get_api_key() === '') {
-			return __('No NoHoldPay API key is set, so no payment can be created.', 'noholdpay-non-custodial-crypto-payments');
+		switch (self::config_problem_code()) {
+			case 'no_key':
+				return __('Add your API key to start accepting crypto payments.', 'noholdpay-non-custodial-crypto-payments');
+			case 'no_wallet':
+				return (self::get_mode() === 'test')
+					? __('Add a test wallet in NoHoldPay to try a payment.', 'noholdpay-non-custodial-crypto-payments')
+					: __('Add a wallet in NoHoldPay to start accepting crypto payments.', 'noholdpay-non-custodial-crypto-payments');
+			case 'no_secret':
+				return __('Add your signing secret. Without it, payment status will not update automatically.', 'noholdpay-non-custodial-crypto-payments');
 		}
-
-		if (!self::has_payable_coins()) {
-			if (self::get_mode() === 'test') {
-				return __('This API key is valid, but your NoHoldPay account has no wallet on a testnet chain, so no test payment can be created.', 'noholdpay-non-custodial-crypto-payments');
-			}
-			return __('This API key is valid, but your NoHoldPay account has no wallet, so no payment can be created.', 'noholdpay-non-custodial-crypto-payments');
-		}
-
 		return '';
 	}
 
+	/** Option holding why the last crypto payment could not start. */
+	const FAILURE_OPTION = 'noholdpay_last_failure';
+
 	/**
-	 * What the merchant should do about config_problem(). Kept separate so the
-	 * checkout warning can stay to one line while the admin surfaces spell the
-	 * fix out.
-	 *
-	 * @return string
+	 * @param string $reason
+	 * @return void
 	 */
-	public static function config_problem_fix() {
-		if (self::get_api_key() === '') {
-			return __('Add your API key on the NoHoldPay gateway settings screen.', 'noholdpay-non-custodial-crypto-payments');
+	public static function record_failure($reason) {
+		update_option(self::FAILURE_OPTION, array('time' => time(), 'reason' => (string) $reason), false);
+	}
+
+	/**
+	 * A payment started, so the last failure no longer needs attention.
+	 *
+	 * @return void
+	 */
+	public static function clear_failure() {
+		if (get_option(self::FAILURE_OPTION)) {
+			delete_option(self::FAILURE_OPTION);
 		}
-		return __('Add a wallet under Crypto Wallets in the NoHoldPay dashboard, then save the gateway settings again to re-check.', 'noholdpay-non-custodial-crypto-payments');
+	}
+
+	/**
+	 * @return array{time: int, reason: string}|null
+	 */
+	public static function last_failure() {
+		$saved = get_option(self::FAILURE_OPTION);
+		return (is_array($saved) && isset($saved['time'], $saved['reason'])) ? $saved : null;
+	}
+
+	/**
+	 * Which configuration fault there is, worst first.
+	 *
+	 * no_key and no_wallet stop a payment from being created. no_secret is
+	 * quieter and costs more: the buyer can pay, every webhook is rejected, and
+	 * the order is never marked paid.
+	 *
+	 * @return string no_key|no_wallet|no_secret, or '' when nothing is wrong.
+	 */
+	public static function config_problem_code() {
+		if (self::get_api_key() === '') {
+			return 'no_key';
+		}
+		if (!self::has_payable_coins()) {
+			return 'no_wallet';
+		}
+		if (self::get_webhook_secret() === '') {
+			return 'no_secret';
+		}
+		return '';
 	}
 
 	// ---------------------------------------------------------------------

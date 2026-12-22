@@ -16,14 +16,13 @@ echo "= " . esc_html(wp_strip_all_tags($email_heading)) . " =\n\n";
 /* translators: %s: customer first name */
 echo sprintf(esc_html__('Hi %s,', 'noholdpay-non-custodial-crypto-payments'), esc_html($order->get_billing_first_name())) . "\n\n";
 
-echo esc_html__('Your order is placed, but we have not received the crypto payment yet. You can finish paying whenever you are ready.', 'noholdpay-non-custodial-crypto-payments') . "\n\n";
+echo esc_html__('We have your order, but have not received your crypto payment yet.', 'noholdpay-non-custodial-crypto-payments') . "\n\n";
 
 if (!empty($pay_url)) {
-	echo esc_html__('Pay for this order:', 'noholdpay-non-custodial-crypto-payments') . "\n";
+	echo esc_html__('Finish paying:', 'noholdpay-non-custodial-crypto-payments') . "\n";
 	echo esc_url_raw($pay_url) . "\n\n";
-	echo esc_html__('That takes you back to the payment page for this order, at the amount you were quoted.', 'noholdpay-non-custodial-crypto-payments') . "\n\n";
 } else {
-	echo esc_html__('This order can no longer be paid online. Please contact us if you would still like to complete it.', 'noholdpay-non-custodial-crypto-payments') . "\n\n";
+	echo esc_html__('This order can no longer be paid online. Please contact us if you still want it.', 'noholdpay-non-custodial-crypto-payments') . "\n\n";
 }
 
 echo "----------------------------------------\n\n";

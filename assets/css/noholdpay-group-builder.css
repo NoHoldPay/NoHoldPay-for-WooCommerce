@@ -1,261 +1,301 @@
 /*
- * Coin-group builder styling. Scoped to the builder container so it never leaks
- * into the rest of WooCommerce settings. Uses WooCommerce's admin purple as the
- * accent with graceful fallbacks.
+ * Coin-group editor. Scoped to its container so it never leaks into the rest of
+ * WooCommerce settings. Follows the admin colour scheme.
  */
 
 #noholdpay-groups {
-	--noholdpay-accent: #7f54b3;
-	--noholdpay-accent-soft: #f3eefa;
+	--noholdpay-accent: var(--wp-admin-theme-color, #2271b1);
 	--noholdpay-border: #dcdcde;
 	--noholdpay-muted: #646970;
 	max-width: 860px;
 }
 
-/* Empty / loading / error states */
+/* Empty and loading states */
 #noholdpay-groups .noholdpay-empty,
 #noholdpay-groups .noholdpay-loading {
 	margin: 0;
 	padding: 18px;
-	border: 1px dashed var(--noholdpay-border);
+	border: 1px dashed #c3c4c7;
 	border-radius: 8px;
 	background: #fff;
 	color: var(--noholdpay-muted);
 	text-align: center;
 }
 
-/* Group card */
+/* Card */
 #noholdpay-groups .noholdpay-group {
+	margin-bottom: 12px;
 	border: 1px solid var(--noholdpay-border);
+	border-radius: 8px;
 	background: #fff;
-	border-radius: 10px;
-	margin-bottom: 14px;
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-	overflow: hidden;
 }
-#noholdpay-groups .noholdpay-group.is-disabled {
-	opacity: 0.62;
-}
-
-/* Card header */
 #noholdpay-groups .noholdpay-group-head {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 10px;
-	padding: 12px 14px;
-	background: #fbfbfc;
-	border-bottom: 1px solid var(--noholdpay-border);
+	gap: 8px 10px;
+	padding: 12px 16px;
+}
+#noholdpay-groups .noholdpay-group.is-disabled .noholdpay-group-head > :not(.noholdpay-group-actions) {
+	opacity: 0.55;
+}
+#noholdpay-groups .noholdpay-group-head .noholdpay-group-title {
+	font-size: 14px;
+	overflow-wrap: anywhere;
 }
 #noholdpay-groups .noholdpay-group-logo {
-	position: relative;
+	display: inline-flex;
 	flex: 0 0 auto;
-	width: 34px;
-	height: 34px;
-	border-radius: 8px;
-	background: var(--noholdpay-accent-soft);
-	color: var(--noholdpay-accent);
-	display: flex;
+	width: 28px;
+	height: 28px;
 	align-items: center;
 	justify-content: center;
-	overflow: hidden;
 }
-#noholdpay-groups .noholdpay-group-logo-ph {
-	font-weight: 700;
-	font-size: 15px;
-	line-height: 1;
+#noholdpay-groups .noholdpay-logo-img {
+	max-width: 100%;
+	max-height: 28px;
 }
-#noholdpay-groups .noholdpay-group-logo .noholdpay-image-preview {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	object-fit: contain;
-	background: #fff;
+#noholdpay-groups .noholdpay-group-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
 }
-#noholdpay-groups .noholdpay-group-logo.has-img .noholdpay-group-logo-ph {
-	display: none;
-}
-#noholdpay-groups .noholdpay-group-head .noholdpay-name {
-	flex: 1 1 auto;
-	min-width: 0;
-	font-weight: 600;
-	font-size: 14px;
-	padding: 6px 10px;
-}
-
-/* Small pill switch label (Enabled / Restrict) */
 #noholdpay-groups .noholdpay-switch {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	font-weight: 500;
-	color: var(--noholdpay-muted);
+	margin-right: 6px;
 	white-space: nowrap;
 }
 #noholdpay-groups .noholdpay-switch input {
 	margin: 0;
 }
-#noholdpay-groups .noholdpay-remove {
-	color: #b32d2e;
-	text-decoration: none;
+/* Centred by flex, not line-height: button height differs between WordPress and
+   WooCommerce versions. */
+#noholdpay-groups .noholdpay-group-actions .noholdpay-up,
+#noholdpay-groups .noholdpay-group-actions .noholdpay-down {
 	display: inline-flex;
 	align-items: center;
-	padding: 4px;
-	cursor: pointer;
+	justify-content: center;
+	padding: 0 6px;
 }
-#noholdpay-groups .noholdpay-remove:hover {
-	color: #8a2020;
+#noholdpay-groups .noholdpay-group-actions .dashicons {
+	width: 20px;
+	height: 20px;
+	font-size: 20px;
+	line-height: 1;
+}
+/* Nothing to reorder with a single group. */
+#noholdpay-groups .noholdpay-group:only-child .noholdpay-up,
+#noholdpay-groups .noholdpay-group:only-child .noholdpay-down {
+	display: none;
 }
 
 /* Card body */
 #noholdpay-groups .noholdpay-group-body {
-	padding: 14px;
+	padding: 0 16px 16px;
 }
-#noholdpay-groups .noholdpay-row {
-	margin-bottom: 12px;
+#noholdpay-groups .noholdpay-section {
+	padding: 18px 0;
+	border-bottom: 1px solid #f0f0f1;
+}
+#noholdpay-groups .noholdpay-cols {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: 16px 20px;
+}
+#noholdpay-groups .noholdpay-logo-row {
+	grid-column: 1 / -1;
 }
 #noholdpay-groups .noholdpay-lbl {
 	display: block;
-	font-size: 12px;
 	font-weight: 600;
-	color: var(--noholdpay-muted);
-	text-transform: uppercase;
-	letter-spacing: 0.02em;
-	margin-bottom: 4px;
+	color: #1d2327;
 }
-#noholdpay-groups .noholdpay-lbl input[type="text"] {
-	display: block;
+#noholdpay-groups .noholdpay-lbl input,
+#noholdpay-groups .noholdpay-image {
 	width: 100%;
-	margin-top: 4px;
+	max-width: 100%;
+	margin: 6px 0 0;
 	font-weight: 400;
-	text-transform: none;
-	letter-spacing: normal;
 }
-#noholdpay-groups .noholdpay-logo-row .noholdpay-hint {
+#noholdpay-groups .noholdpay-lbl + .noholdpay-inline {
+	margin-top: 6px;
+}
+#noholdpay-groups .noholdpay-hint {
 	display: block;
 	margin-top: 4px;
 	font-size: 12px;
+	font-weight: 400;
 	color: var(--noholdpay-muted);
+}
+#noholdpay-groups .noholdpay-inline {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+#noholdpay-groups .noholdpay-image-bad {
+	margin: 6px 0 0;
+	color: #b32d2e;
 }
 
-/* Coins header + count */
+/* What the buyer sees */
+#noholdpay-groups .noholdpay-preview {
+	padding: 14px 16px 16px;
+	border-radius: 6px;
+	background: #f6f7f7;
+}
+#noholdpay-groups .noholdpay-preview-cap {
+	font-size: 12px;
+	color: var(--noholdpay-muted);
+}
+#noholdpay-groups .noholdpay-preview-card {
+	display: flex;
+	gap: 12px;
+	margin-top: 8px;
+	padding: 12px 14px;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	background: #fff;
+}
+#noholdpay-groups .is-disabled .noholdpay-preview-card {
+	opacity: 0.5;
+}
+#noholdpay-groups .noholdpay-preview-radio {
+	flex: 0 0 auto;
+	box-sizing: border-box;
+	width: 16px;
+	height: 16px;
+	margin-top: 4px;
+	border: 5px solid #1d2327;
+	border-radius: 50%;
+}
+#noholdpay-groups .noholdpay-preview-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-height: 24px;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+#noholdpay-groups .noholdpay-preview-line .noholdpay-logo-img {
+	max-height: 24px;
+}
+#noholdpay-groups .noholdpay-preview-desc {
+	margin-top: 6px;
+	color: #50575e;
+}
+
+/* Coins */
 #noholdpay-groups .noholdpay-coins-head {
 	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	margin: 4px 0 6px;
+	align-items: center;
+	gap: 8px;
 }
-#noholdpay-groups .noholdpay-coins-head strong {
-	font-size: 13px;
-}
-#noholdpay-groups .noholdpay-coins-count {
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--noholdpay-muted);
-	background: #f0f0f1;
-	border-radius: 999px;
-	padding: 2px 10px;
-}
-#noholdpay-groups .noholdpay-group.has-coins .noholdpay-coins-count {
-	color: var(--noholdpay-accent);
-	background: var(--noholdpay-accent-soft);
-}
-
-/* Search box */
-#noholdpay-groups .noholdpay-coin-searchwrap {
-	margin-bottom: 8px;
+#noholdpay-groups .noholdpay-coin-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	margin: 10px 0;
 }
 #noholdpay-groups .noholdpay-coin-search {
-	width: 100%;
-	padding: 7px 12px;
-	border: 1px solid var(--noholdpay-border);
-	border-radius: 8px;
+	flex: 1 1 200px;
+	max-width: 320px;
+	margin: 0;
 }
-#noholdpay-groups .noholdpay-coin-search:focus {
-	border-color: var(--noholdpay-accent);
-	box-shadow: 0 0 0 1px var(--noholdpay-accent);
-	outline: none;
-}
-
-/* Scroll area with chain sections */
 #noholdpay-groups .noholdpay-coin-scroll {
-	max-height: 300px;
+	max-height: 320px;
 	overflow: auto;
 	border: 1px solid var(--noholdpay-border);
-	border-radius: 8px;
-	padding: 10px 12px;
-	background: #fdfdfd;
+	border-radius: 6px;
+}
+#noholdpay-groups .noholdpay-chain {
+	display: grid;
+	grid-template-columns: minmax(0, 150px) minmax(0, 1fr);
+	align-items: center;
+	gap: 6px 12px;
+	padding: 8px 12px;
 }
 #noholdpay-groups .noholdpay-chain + .noholdpay-chain {
-	margin-top: 12px;
+	border-top: 1px solid #f0f0f1;
+}
+#noholdpay-groups .noholdpay-chain.is-missing {
+	background: #fcf0d9;
 }
 #noholdpay-groups .noholdpay-chain-name {
-	font-size: 11px;
-	font-weight: 700;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	color: var(--noholdpay-muted);
-	margin-bottom: 6px;
+	color: #50575e;
 }
 #noholdpay-groups .noholdpay-chain-coins {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 8px;
+	gap: 6px;
 }
 #noholdpay-groups .noholdpay-coin-nomatch {
+	padding: 12px;
 	color: var(--noholdpay-muted);
-	padding: 8px 2px;
-	font-style: italic;
 }
-
-/* Coin chip */
+#noholdpay-groups .noholdpay-coin-msg {
+	margin: 8px 0;
+	color: #b32d2e;
+}
+#noholdpay-groups .noholdpay-coin-saved {
+	font-size: 12px;
+	color: var(--noholdpay-muted);
+}
 #noholdpay-groups .noholdpay-chip {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
-	padding: 6px 12px 6px 8px;
+	gap: 7px;
+	padding: 4px 12px 4px 6px;
 	border: 1px solid var(--noholdpay-border);
 	border-radius: 999px;
 	background: #fff;
+	color: #1d2327;
+	font-size: 13px;
+	line-height: 1.4;
 	cursor: pointer;
-	line-height: 1.2;
-	transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
 }
 #noholdpay-groups .noholdpay-chip:hover {
-	border-color: #c3bcd0;
-	background: #fafafb;
+	border-color: #8c8f94;
 }
 #noholdpay-groups .noholdpay-chip.is-on {
 	border-color: var(--noholdpay-accent);
-	background: var(--noholdpay-accent-soft);
 	box-shadow: inset 0 0 0 1px var(--noholdpay-accent);
+	font-weight: 600;
 }
-#noholdpay-groups .noholdpay-chip:focus {
-	outline: none;
-	box-shadow: 0 0 0 2px rgba(127, 84, 179, 0.35);
+/* A tick as well as colour, so the choice does not rest on colour alone. */
+#noholdpay-groups .noholdpay-chip.is-on::after {
+	content: "\2713";
+	color: var(--noholdpay-accent);
 }
-
-/* Chip icon: monogram by default, real icon once loaded */
+#noholdpay-groups .noholdpay-chip:focus-visible {
+	outline: 2px solid var(--noholdpay-accent);
+	outline-offset: 2px;
+}
+/* Monogram by default, the real icon once it has loaded. The image stays in the
+   layout (opacity, not display) so the browser fetches it. */
 #noholdpay-groups .noholdpay-chip-ic {
 	position: relative;
-	flex: 0 0 auto;
-	width: 22px;
-	height: 22px;
-	border-radius: 50%;
-	background: #eceaf3;
-	color: #6a5a8a;
 	display: flex;
+	flex: 0 0 auto;
+	width: 20px;
+	height: 20px;
 	align-items: center;
 	justify-content: center;
 	overflow: hidden;
+	border-radius: 50%;
+	background: #f0f0f1;
+	color: #50575e;
 }
 #noholdpay-groups .noholdpay-chip-mono {
 	font-size: 11px;
 	font-weight: 700;
 	line-height: 1;
 }
-/* Keep the img in layout (opacity, not display:none) so the browser actually
-   fetches it. display:none + loading=lazy never loads → has-icon never set. */
 #noholdpay-groups .noholdpay-chip-img {
 	position: absolute;
 	inset: 0;
@@ -263,92 +303,63 @@
 	height: 100%;
 	object-fit: contain;
 	opacity: 0;
-	pointer-events: none;
 }
-#noholdpay-groups .noholdpay-chip-ic.has-icon {
-	background: #fff;
+#noholdpay-groups .has-icon {
+	background: none;
 }
-#noholdpay-groups .noholdpay-chip-ic.has-icon .noholdpay-chip-mono {
+#noholdpay-groups .has-icon .noholdpay-chip-mono {
 	display: none;
 }
-#noholdpay-groups .noholdpay-chip-ic.has-icon .noholdpay-chip-img {
+#noholdpay-groups .has-icon .noholdpay-chip-img {
 	opacity: 1;
 }
-
-/* Chip text */
-#noholdpay-groups .noholdpay-chip-sym {
-	font-weight: 600;
-	font-size: 13px;
-	color: #1d2327;
-}
-#noholdpay-groups .noholdpay-chip-net {
-	font-size: 11px;
-	color: var(--noholdpay-muted);
-}
-#noholdpay-groups .noholdpay-chip.is-on .noholdpay-chip-sym {
-	color: var(--noholdpay-accent);
-}
-
-/* Saved-coins fallback shown when the catalogue could not load */
-#noholdpay-groups .noholdpay-coin-msg {
-	color: #b32d2e;
-}
-#noholdpay-groups .noholdpay-coin-saved {
-	margin-top: 4px;
-	font-size: 12px;
-	color: var(--noholdpay-muted);
-}
-
-/* Footer: default coin, restrict, reorder */
-#noholdpay-groups .noholdpay-group-foot {
-	display: flex;
-	align-items: center;
-	gap: 16px;
-	flex-wrap: wrap;
+#noholdpay-groups .noholdpay-check {
+	display: block;
 	margin-top: 14px;
-	padding-top: 12px;
-	border-top: 1px solid #f0f0f1;
 }
-#noholdpay-groups .noholdpay-lbl-inline {
-	display: inline-flex;
+#noholdpay-groups .noholdpay-def-wrap:not([hidden]) {
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: 6px 10px;
+	margin: 8px 0 0 26px;
+}
+#noholdpay-groups .noholdpay-def-wrap .noholdpay-hint {
 	margin: 0;
 }
-/* Why the default coin does not apply to a restricted group. Sits between the
-   default select and the reorder buttons, which are pushed right by margin. */
-#noholdpay-groups .noholdpay-def-hint {
-	/* No flex-grow: the reorder buttons next to it are pushed right with
-	   margin-left:auto, which only works while there is free space left. */
-	flex: 0 1 260px;
-	font-size: 12px;
-	line-height: 1.4;
-	color: var(--noholdpay-muted);
+/* WooCommerce gives selects a fixed width, which pushes what follows them onto
+   a line of its own. */
+#noholdpay-groups .noholdpay-default,
+#noholdpay-groups .noholdpay-adjust {
+	width: auto;
+	min-width: 0;
+	max-width: 100%;
+	margin: 0;
 }
-#noholdpay-groups .noholdpay-lbl-inline .noholdpay-default {
-	margin-top: 0;
+
+/* Discount or fee */
+#noholdpay-groups .noholdpay-adjust-amounts input {
+	width: 90px;
+	margin: 0;
 }
-#noholdpay-groups .noholdpay-order {
-	margin-left: auto;
-	display: inline-flex;
-	gap: 4px;
+#noholdpay-groups .noholdpay-adjust-switch {
+	margin: 12px 0 0;
+	padding: 8px 12px;
+	border-radius: 4px;
+	background: #fcf0d9;
+	color: #6b4300;
 }
-#noholdpay-groups .noholdpay-order .button {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	padding: 0 6px;
-}
-#noholdpay-groups .noholdpay-order .dashicons {
-	line-height: 28px;
+
+#noholdpay-groups .noholdpay-remove {
+	margin-top: 14px;
+	color: #b32d2e;
 }
 
 @media (max-width: 782px) {
-	#noholdpay-groups .noholdpay-group-head {
-		flex-wrap: wrap;
-	}
-	#noholdpay-groups .noholdpay-group-head .noholdpay-name {
+	#noholdpay-groups .noholdpay-group-actions {
 		flex-basis: 100%;
-		order: 3;
+	}
+	#noholdpay-groups .noholdpay-chain {
+		grid-template-columns: minmax(0, 1fr);
 	}
 }

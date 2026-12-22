@@ -4,7 +4,7 @@ Tags: cryptocurrency, bitcoin, ethereum, payments, woocommerce
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -23,7 +23,8 @@ Most crypto gateways route customer funds through a pooled hot wallet or an inte
 **Key features**
 
 * Non-custodial by design: customers pay a wallet you own, and funds never pass through the platform.
-* Coin groups as payment methods: group coins (for example Stablecoins or Privacy coins) and each enabled group appears as its own payment option at checkout, with an optional logo, a default coin, and a "Restrict to these coins" toggle.
+* Coin groups as payment methods: group coins (for example Stablecoins or Privacy coins) and each enabled group appears as its own payment option at checkout, with an optional logo, a default coin, and a choice between only these coins or any coin you accept.
+* Discount or fee for paying with crypto: a percentage, a fixed amount, or both. The percentage can be based on the subtotal or the total. Set one default, and let each coin group follow it, set its own, or have none.
 * Many chains and coins through the hosted checkout: Bitcoin, Ethereum, BNB Smart Chain, Base, Polygon, Solana, Tron, Litecoin, Bitcoin Cash, Dogecoin, Monero, XRP, Stellar and TON, plus stablecoins such as USDC, USDT, USDS, EURC and PYUSD, and tokens such as Chainlink. Which coins are available depends on your NoHoldPay account settings.
 * Secure hosted checkout: a mobile-friendly checkout with a live countdown, QR code, and real-time status. Prices are shown in your store currency.
 * Signed, verified webhooks: orders advance only on HMAC-signed webhooks, with an independent server-side re-check of amount, currency and order binding before an order is marked paid.
@@ -46,7 +47,6 @@ This is the non-custodial payment processor the plugin integrates with. It is re
 * When a signed webhook reports a payment as confirmed, to independently re-read that payment and re-verify its amount, currency and order before the order is marked paid. Data sent: the NoHoldPay payment id and your API key.
 * On the gateway settings screen, and periodically while an administrator is in the admin area, to read the list of coins your API key can accept (this is what tells the plugin whether a wallet is configured). Data sent: your API key.
 
-The API base URL is configurable if you self-host NoHoldPay.
 Terms of Service: https://noholdpay.com/legal/terms
 Privacy Policy: https://noholdpay.com/legal/privacy
 
@@ -54,9 +54,12 @@ Privacy Policy: https://noholdpay.com/legal/privacy
 
 1. Upload the plugin folder to `wp-content/plugins/` (or install the zip via Plugins > Add New > Upload Plugin), then activate it. WooCommerce must be installed and active.
 2. Go to WooCommerce > Settings > Payments and enable NoHoldPay, then click Manage.
-3. Paste your API key (`pk_test_...` for testnets, `pk_live_...` for mainnet). The prefix fixes the mode.
-4. Copy the Webhook URL shown next to the signing-secret field, add it as the webhook endpoint on your API key in the NoHoldPay dashboard, then paste the generated signing secret back into the field. Save.
-5. Optional: on the same screen, build coin groups. Each enabled group becomes its own payment method at checkout.
+3. On the Setup tab, paste your API key (`pk_test_...` for testnets, `pk_live_...` for mainnet) and press Test connection. The prefix fixes the mode.
+4. Copy the Webhook URL, add it as the webhook endpoint on your API key in the NoHoldPay dashboard, then paste the signing secret back into the field. NoHoldPay shows the secret only once. Save.
+5. Optional: on the Coin groups tab, build coin groups. Each enabled group becomes its own payment method at checkout.
+6. Optional: on the Checkout tab, set a discount or fee for paying with crypto.
+
+The bar at the top of the settings tells you if something is missing.
 
 Your webhook URL must be publicly reachable over HTTPS.
 
@@ -74,24 +77,48 @@ Through the hosted checkout you can accept Bitcoin, Ethereum, BNB Smart Chain, B
 = Does it work with the block checkout? =
 Yes. Both the classic (shortcode) checkout and the Cart/Checkout Blocks are supported.
 
+= How is the discount or fee calculated? =
+You choose what the percentage is based on. Subtotal is the product prices before coupons, shipping and tax, and tax is then adjusted to match. Total is the final amount after coupons, shipping, other fees and tax, so 5% off a total of 100 means the buyer pays 95. The fixed amount is added to the percentage. The buyer sees it as a line in the order total, and NoHoldPay is asked for the final amount.
+
+A discount that would use up the whole amount is skipped, because WooCommerce treats an order of zero as already paid.
+
+= What if a buyer changes payment method after getting the discount? =
+The total is recalculated, at checkout and on the page for paying an existing order. If it goes up, the buyer is shown the new total and has to confirm it. A buyer who returns to finish the same crypto payment keeps the price they were given, even if you have changed the discount since.
+
+The price follows the payment method, not the coin. In a group where buyers can switch to any coin, they keep that group's price.
+
 = What data does the plugin send, and where? =
 See the "External services" section above. In short: order data (total, currency, order id, description, and the buyer's email and IP address) is sent to the NoHoldPay Merchant API to create and verify payments. Coin logos in the admin coin-group builder are bundled with the plugin (no third-party icon host). No card or bank data is handled by your site.
 
 = The webhook is rejected with an invalid-signature error =
 The most common cause is server clock skew. The webhook timestamp must be within the tolerance (default 300 seconds) of your server clock. Sync the server time (NTP). You can raise the tolerance in the gateway settings only as a last resort.
 
-= Checkout shows "We could not start the crypto checkout" =
-This means the NoHoldPay API declined to create the payment. If you are logged in as a shop manager the exact reason is shown inline in that message, and it is always written to WooCommerce > Status > Logs (source `noholdpay`) whether or not Debug logging is on. Common causes: your NoHoldPay account has no wallet for the key's mode (an admin notice and the gateway settings screen both call this out by name), the order total is below the minimum invoice amount for every enabled chain (raise the total or enable a cheaper chain), or the store is on a local/private host so the return URLs are not public (the payment still starts, but the buyer is not redirected back automatically).
+= Checkout shows "We could not start the crypto payment" =
+This means the NoHoldPay API declined to create the payment. Buyers never see the reason. You can find it in the order notes, at the top of the NoHoldPay settings, and under WooCommerce > Status > Logs (source `noholdpay`). Common causes: your NoHoldPay account has no wallet for the key's mode (an admin notice and the gateway settings screen both call this out by name), the order total is below the minimum invoice amount for every enabled chain (raise the total or enable a cheaper chain), or the store is on a local/private host so the return URLs are not public (the payment still starts, but the buyer is not redirected back automatically).
 
 == Screenshots ==
 
 1. The hosted crypto checkout the buyer is redirected to, with the coin picker, payable address, QR code, and countdown.
 2. NoHoldPay at the WooCommerce checkout, with coin groups shown as their own payment methods.
-3. The gateway settings screen: API key, webhook URL, and order-status mapping.
+3. The settings screen: setup checks, API key and webhook URL, with checkout, coin group and order settings on their own tabs.
 4. The coin-group builder with the searchable, icon-based coin picker.
 5. A WooCommerce order advanced to paid by a signed webhook, with the payment details in the order notes.
 
 == Changelog ==
+
+= 1.4.0 =
+* New: offer a discount or charge a fee for paying with crypto. Set a percentage, a fixed amount, or both, based on the subtotal or the total. It is shown beside the payment method and as a line in the order total, in both the classic and the block checkout.
+* New: each coin group can follow the default discount or fee, set its own, or have none. Existing groups follow the default, which is none until you set one.
+* New: the settings are organised into Setup, Checkout, Coin groups and Orders tabs, under a bar that tells you when something needs fixing. Existing settings are kept.
+* New: Test connection checks an API key, and loads its coins, before you save it.
+* New: a warning when no webhook signing secret is set. Buyers could pay in that state while their orders stayed unpaid, and nothing said so. Each administrator can dismiss it.
+* Store problems and technical errors are no longer shown at checkout, not even to a logged-in administrator or with the debug log on. They appear in the admin, and a payment that could not start adds the reason to the order notes.
+* New: write {coins} in a checkout description to list the coins you accept. Used by default on new stores.
+* Shorter, clearer text throughout the settings, order notes and emails.
+* The API key and signing secret are no longer shown in full on the settings screen. Leave the field blank to keep the saved one.
+* New coin group editor: a live preview of what buyers see, a shorter coin list with one-click stablecoins, logos from the media library, and a warning before a group is removed. Saved coins that an API key no longer offers are shown instead of being dropped unseen.
+* Fix: a group's default coin is now shown correctly when the settings are reopened, so saving no longer clears it.
+* For developers: the filters noholdpay_adjustment_rule, noholdpay_adjustment_fixed_amount (for stores selling in several currencies) and noholdpay_adjustment_fee_tax_class.
 
 = 1.3.1 =
 * Verified with WordPress 7.2 RC5, WooCommerce 11.3.1 and PHP 8.6.0.

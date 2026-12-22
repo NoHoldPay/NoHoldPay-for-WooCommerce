@@ -172,11 +172,31 @@ class NoHoldPay_Groups {
 				'enabled'       => !isset($g['enabled']) || !empty($g['enabled']),
 				'restrict'      => !isset($g['restrict']) || !empty($g['restrict']),
 				'sort_order'    => $index,
-			);
+			) + self::sanitize_adjustment($g);
 			$index++;
 		}
 
 		return wp_json_encode($clean);
+	}
+
+	/**
+	 * A group's discount or fee: follow the store default, opt out, or set its
+	 * own. A group saved before this existed follows the default.
+	 *
+	 * @param array $g
+	 * @return array
+	 */
+	private static function sanitize_adjustment(array $g) {
+		$mode = isset($g['adjust']) ? (string) $g['adjust'] : 'default';
+		if (!in_array($mode, array('default', 'none', 'discount', 'fee'), true)) {
+			$mode = 'default';
+		}
+		$own = ($mode === 'discount' || $mode === 'fee');
+		return array(
+			'adjust'         => $mode,
+			'adjust_percent' => ($own && isset($g['adjust_percent'])) ? NoHoldPay_Adjustment::clean_percent($g['adjust_percent']) : 0,
+			'adjust_fixed'   => ($own && isset($g['adjust_fixed'])) ? NoHoldPay_Adjustment::clean_amount($g['adjust_fixed']) : 0,
+		);
 	}
 
 	/**

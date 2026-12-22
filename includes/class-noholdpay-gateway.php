@@ -12,6 +12,12 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
+// Loaded from here as well as from the main file. During an update from a version
+// that loaded this class late, the old main file is still the one running, and it
+// knows nothing of these two.
+require_once __DIR__ . '/class-noholdpay-coins.php';
+require_once __DIR__ . '/class-noholdpay-adjustment.php';
+
 class NoHoldPay_Gateway extends WC_Payment_Gateway {
 
 	/** Mirrors the Merchant API's byte cap on the payment description. */
@@ -28,7 +34,7 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 	public function __construct() {
 		$this->id                 = NOHOLDPAY_GATEWAY_ID;
 		$this->method_title       = __('NoHoldPay - Non-custodial crypto payments', 'noholdpay-non-custodial-crypto-payments');
-		$this->method_description = __('Accept cryptocurrencies with NoHoldPay. Funds settle directly to your own wallet. Group coins so each group appears as its own payment method.', 'noholdpay-non-custodial-crypto-payments');
+		$this->method_description = __('Accept crypto payments straight to your own wallet.', 'noholdpay-non-custodial-crypto-payments');
 		$this->has_fields         = false;
 		// The official NoHoldPay mark shown next to the method name at checkout.
 		$this->icon               = NOHOLDPAY_MARK_URL;
@@ -39,8 +45,8 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		$this->init_form_fields();
 		$this->init_settings();
 
-		$this->title       = $this->get_option('title', __('Pay with crypto', 'noholdpay-non-custodial-crypto-payments'));
-		$this->description = $this->get_option('description', '');
+		$this->title       = $this->get_option('title', __('Pay with crypto via NoHoldPay', 'noholdpay-non-custodial-crypto-payments'));
+		$this->description = NoHoldPay_Coins::fill($this->get_option('description', ''));
 		$this->enabled     = $this->get_option('enabled', 'no');
 
 		add_action('woocommerce_update_options_payment_gateways_' . $this->id, array($this, 'process_admin_options'));
@@ -56,15 +62,319 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Render the settings screen with a NoHoldPay branding + documentation header
-	 * above the standard WooCommerce settings form.
+	 * Which settings sit on which tab.
+	 *
+	 * Every tab is part of one form and is always submitted: WooCommerce saves
+	 * all of the gateway's fields at once, so a tab left out of the page would
+	 * have its settings blanked.
+	 *
+	 * @return array tab id => array(label, field keys)
+	 */
+	private function settings_tabs() {
+		$tabs = array(
+			'setup'    => array(__('Setup', 'noholdpay-non-custodial-crypto-payments'), array('api_key', 'webhook_secret')),
+			'checkout' => array(__('Checkout', 'noholdpay-non-custodial-crypto-payments'), array('title', 'description', 'min_amount', 'adjust_title', 'adjust_type', 'adjust_percent', 'adjust_fixed', 'adjust_base', 'adjust_label')),
+			'groups'   => array(__('Coin groups', 'noholdpay-non-custodial-crypto-payments'), array('token_groups', 'show_all_coins')),
+			'orders'   => array(__('Orders', 'noholdpay-non-custodial-crypto-payments'), array('status_pending', 'status_confirmed', 'status_failed', 'status_refunded', 'resume_email')),
+		);
+
+		return $tabs;
+	}
+
+	/**
+	 * Settings most stores never touch, folded away at the end of the Setup tab.
+	 *
+	 * @param array $tabs
+	 * @return array Field keys.
+	 */
+	private function advanced_fields($tabs) {
+		$advanced = array('api_url', 'webhook_tolerance', 'debug');
+
+		// A field another plugin added through WooCommerce's filter still needs a
+		// place, or saving this page would blank it.
+		$placed = array_merge(array('enabled'), $advanced);
+		foreach ($tabs as $tab) {
+			$placed = array_merge($placed, $tab[1]);
+		}
+		return array_merge($advanced, array_diff(array_keys($this->get_form_fields()), $placed));
+	}
+
+	/**
+	 * One sentence at the top of a tab.
+	 *
+	 * @param string $tab
+	 * @return string
+	 */
+	private static function tab_intro($tab) {
+		switch ($tab) {
+			case 'setup':
+				return __('Connect your store in three steps.', 'noholdpay-non-custodial-crypto-payments');
+			case 'checkout':
+				return __('Settings for the default payment method, which accepts all your coins.', 'noholdpay-non-custodial-crypto-payments');
+			case 'orders':
+				return __('Choose the order status for each stage of a payment.', 'noholdpay-non-custodial-crypto-payments');
+		}
+		return '';
+	}
+
+	/**
+	 * What coin groups are and why a store might want them, with the checkout
+	 * before and after. The idea is hard to picture from a sentence alone.
+	 *
+	 * @return void
+	 */
+	private static function groups_explainer() {
+		$main = self::main_method_name();
+		$examples = array(
+			array(
+				__('Without groups, buyers see', 'noholdpay-non-custodial-crypto-payments'),
+				array(
+					array($main, __('default, all your coins', 'noholdpay-non-custodial-crypto-payments')),
+				),
+			),
+			array(
+				__('With two groups, buyers see', 'noholdpay-non-custodial-crypto-payments'),
+				array(
+					array(__('Stablecoins', 'noholdpay-non-custodial-crypto-payments'), __('USDC and USDT, 5% off', 'noholdpay-non-custodial-crypto-payments')),
+					array(__('Bitcoin', 'noholdpay-non-custodial-crypto-payments'), __('BTC only', 'noholdpay-non-custodial-crypto-payments')),
+					array($main, __('default, all your coins', 'noholdpay-non-custodial-crypto-payments')),
+				),
+			),
+		);
+
+		// Open while there are no groups, one line once the idea is in use.
+		echo '<details class="noholdpay-explain"' . (NoHoldPay_Groups::load() ? '' : ' open') . '>';
+		echo '<summary>' . esc_html__('What are coin groups?', 'noholdpay-non-custodial-crypto-payments') . '</summary>';
+		echo '<p>' . esc_html__('A group shows the coins you choose as a separate payment method at checkout, with its own discount or fee. The default payment method accepts all your coins. Groups are optional.', 'noholdpay-non-custodial-crypto-payments') . '</p>';
+		echo '<div class="noholdpay-explain-examples">';
+		foreach ($examples as $example) {
+			echo '<div><strong>' . esc_html($example[0]) . '</strong><ul>';
+			foreach ($example[1] as $method) {
+				echo '<li>' . esc_html($method[0]) . ' <span>' . esc_html($method[1]) . '</span></li>';
+			}
+			echo '</ul></div>';
+		}
+		echo '</div>';
+		echo '</details>';
+	}
+
+	/**
+	 * The name buyers see for the method with every coin.
+	 *
+	 * @return string
+	 */
+	private static function main_method_name() {
+		$name = trim(wp_strip_all_tags((string) NoHoldPay_API::get_setting('title', '')));
+		return ($name !== '') ? $name : __('Pay with crypto via NoHoldPay', 'noholdpay-non-custodial-crypto-payments');
+	}
+
+	/**
+	 * Render the settings screen: status panel, then the settings in tabs.
+	 *
+	 * Without JavaScript the tabs are simply sections one below the other.
 	 *
 	 * @return void
 	 */
 	public function admin_options() {
-		echo self::brand_header(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from esc_* below.
-		echo self::wallet_notice(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from esc_* below.
-		parent::admin_options();
+		echo '<div class="noholdpay-settings">';
+		$this->status_panel();
+
+		$tabs = $this->settings_tabs();
+		echo '<div class="noholdpay-tabs" role="tablist" aria-label="' . esc_attr__('NoHoldPay settings', 'noholdpay-non-custodial-crypto-payments') . '" hidden>';
+		foreach ($tabs as $id => $tab) {
+			echo '<button type="button" role="tab" id="noholdpay-tab-' . esc_attr($id) . '" aria-controls="noholdpay-panel-' . esc_attr($id) . '" data-tab="' . esc_attr($id) . '">' . esc_html($tab[0]) . '</button>';
+		}
+		echo '</div>';
+
+		foreach ($tabs as $id => $tab) {
+			echo '<div class="noholdpay-panel" role="tabpanel" id="noholdpay-panel-' . esc_attr($id) . '" aria-labelledby="noholdpay-tab-' . esc_attr($id) . '" data-panel="' . esc_attr($id) . '">';
+			echo '<h2 class="noholdpay-panel-title">' . esc_html($tab[0]) . '</h2>';
+			$intro = self::tab_intro($id);
+			if ($intro !== '') {
+				echo '<p class="noholdpay-intro">' . esc_html($intro) . '</p>';
+			}
+			if ($id === 'groups') {
+				self::groups_explainer();
+			}
+			$this->fields_table($tab[1]);
+			if ($id === 'setup') {
+				echo '<details class="noholdpay-advanced"><summary>' . esc_html__('Advanced', 'noholdpay-non-custodial-crypto-payments') . '</summary>';
+				echo '<p class="noholdpay-intro">' . esc_html__('Leave these as they are if everything works.', 'noholdpay-non-custodial-crypto-payments') . '</p>';
+				$this->fields_table($this->advanced_fields($tabs));
+				echo '</details>';
+			}
+			echo '</div>';
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * @param array $keys Fields to show, in this order.
+	 * @return void
+	 */
+	private function fields_table($keys) {
+		$fields = array_intersect_key(array_merge(array_flip($keys), $this->get_form_fields()), array_flip($keys));
+		echo '<table class="form-table">';
+		$this->generate_settings_html($fields);
+		echo '</table>';
+	}
+
+	/**
+	 * One slim bar: logo, mode, coins, guide and the on/off switch, followed by
+	 * whatever needs attention.
+	 *
+	 * @return void
+	 */
+	private function status_panel() {
+		$mode = NoHoldPay_API::get_mode();
+
+		echo '<div class="noholdpay-status"><div class="noholdpay-status-head">';
+		echo '<img src="' . esc_url(NOHOLDPAY_LOGO_URL) . '" alt="' . esc_attr__('NoHoldPay', 'noholdpay-non-custodial-crypto-payments') . '" />';
+		if ($mode === 'live') {
+			echo '<span class="noholdpay-badge is-ok">' . esc_html__('Live', 'noholdpay-non-custodial-crypto-payments') . '</span>';
+		} elseif ($mode === 'test') {
+			echo '<span class="noholdpay-badge is-warn">' . esc_html__('Test mode', 'noholdpay-non-custodial-crypto-payments') . '</span>';
+		}
+		$summary = NoHoldPay_Admin::status_summary();
+		echo '<span class="noholdpay-summary">' . esc_html($summary) . '</span>';
+		echo '<a class="noholdpay-guide" href="' . esc_url(NOHOLDPAY_DOCS_URL . '/docs/plugins#woocommerce') . '" target="_blank" rel="noopener noreferrer">' . esc_html__('Setup guide', 'noholdpay-non-custodial-crypto-payments') . '</a>';
+		echo '<label class="noholdpay-enable"><input type="checkbox" name="' . esc_attr($this->get_field_key('enabled')) . '" id="' . esc_attr($this->get_field_key('enabled')) . '" value="1" ' . checked($this->get_option('enabled'), 'yes', false) . ' /> ' . esc_html__('Accept crypto payments', 'noholdpay-non-custodial-crypto-payments') . '</label>';
+		echo '</div><ul class="noholdpay-issues">';
+		echo NoHoldPay_Admin::status_issues_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped where it is built.
+		echo '</ul></div>';
+	}
+
+	/**
+	 * A key or secret. The stored value is never printed into the page, only its
+	 * last characters, so it cannot be read off a shared screen or the source.
+	 *
+	 * @param string $key
+	 * @param array  $data
+	 * @return string
+	 */
+	public function generate_noholdpay_secret_html($key, $data) {
+		$field_key = $this->get_field_key($key);
+		$stored    = (string) $this->get_option($key, '');
+		$has_value = ($stored !== '');
+
+		ob_start();
+		if ($key === 'webhook_secret') {
+			?>
+			<tr valign="top">
+				<th scope="row" class="titledesc"><?php esc_html_e('Webhook URL', 'noholdpay-non-custodial-crypto-payments'); ?></th>
+				<td class="forminp">
+					<div class="noholdpay-inline">
+						<code id="noholdpay-webhook-url"><?php echo esc_html(self::get_webhook_url()); ?></code>
+						<button type="button" class="button" id="noholdpay-copy-url"><?php esc_html_e('Copy', 'noholdpay-non-custodial-crypto-payments'); ?></button>
+					</div>
+					<p class="description"><?php esc_html_e('Add this to your API key in NoHoldPay, so payment status updates automatically.', 'noholdpay-non-custodial-crypto-payments'); ?></p>
+				</td>
+			</tr>
+			<?php
+		}
+		?>
+		<tr valign="top">
+			<th scope="row" class="titledesc"><label for="<?php echo esc_attr($field_key); ?>"><?php echo esc_html($data['title']); ?></label></th>
+			<td class="forminp">
+				<div class="noholdpay-secret<?php echo $has_value ? ' has-value' : ''; ?>">
+					<?php if ($has_value) : ?>
+						<div class="noholdpay-inline noholdpay-secret-saved">
+							<code><?php echo esc_html(self::mask_secret($stored)); ?></code>
+							<button type="button" class="button noholdpay-secret-replace"><?php esc_html_e('Replace', 'noholdpay-non-custodial-crypto-payments'); ?></button>
+							<button type="button" class="button-link noholdpay-secret-remove"><?php esc_html_e('Remove', 'noholdpay-non-custodial-crypto-payments'); ?></button>
+						</div>
+						<p class="noholdpay-secret-removed" hidden><?php esc_html_e('Removed when you save.', 'noholdpay-non-custodial-crypto-payments'); ?></p>
+						<input type="hidden" class="noholdpay-secret-clear" name="<?php echo esc_attr($field_key); ?>_clear" value="0" />
+					<?php endif; ?>
+					<input type="password" class="input-text regular-input noholdpay-secret-input" name="<?php echo esc_attr($field_key); ?>" id="<?php echo esc_attr($field_key); ?>" value="" autocomplete="new-password" spellcheck="false" placeholder="<?php echo $has_value ? esc_attr__('Leave blank to keep the saved one', 'noholdpay-non-custodial-crypto-payments') : ''; ?>" />
+				</div>
+				<p class="description">
+					<?php if ($key === 'api_key') : ?>
+						<a href="<?php echo esc_url(NOHOLDPAY_API_KEYS_URL); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e('Create an API key in NoHoldPay', 'noholdpay-non-custodial-crypto-payments'); ?></a>.
+					<?php endif; ?>
+					<?php echo esc_html($data['description']); ?>
+				</p>
+				<?php $last = ($key === 'webhook_secret') ? NoHoldPay_Webhook::last_accepted() : 0; ?>
+				<?php if ($last > 0) : ?>
+					<p class="description">
+					<?php
+					/* translators: %s: time span, for example 2 hours */
+					echo esc_html(sprintf(__('Last order update: %s ago.', 'noholdpay-non-custodial-crypto-payments'), human_time_diff($last)));
+					?>
+					</p>
+				<?php endif; ?>
+				<?php if ($key === 'api_key') : ?>
+					<p class="noholdpay-inline">
+						<button type="button" class="button" id="noholdpay-test"><?php esc_html_e('Test connection', 'noholdpay-non-custodial-crypto-payments'); ?></button>
+						<span id="noholdpay-test-result" role="status"></span>
+					</p>
+				<?php endif; ?>
+			</td>
+		</tr>
+		<?php
+		return ob_get_clean();
+	}
+
+	/**
+	 * @param string $value
+	 * @return string The prefix that names the mode, dots, and the last four characters.
+	 */
+	private static function mask_secret($value) {
+		$prefix = preg_match('/^(pk_test_|pk_live_|whsec_)/', $value, $m) ? $m[1] : '';
+		// Never reveal the end of something too short to hide the rest.
+		$tail = (strlen($value) - strlen($prefix) >= 12) ? substr($value, -4) : '';
+		return $prefix . str_repeat("\u{2022}", 8) . $tail;
+	}
+
+	/**
+	 * Keep the saved key or secret when its field is left blank, since the page
+	 * never shows the saved value. Removing one is an explicit choice.
+	 *
+	 * @param string $key
+	 * @param string $value
+	 * @return string
+	 */
+	public function validate_noholdpay_secret_field($key, $value) {
+		$value = is_string($value) ? trim(sanitize_text_field(wp_unslash($value))) : '';
+		if ($value !== '') {
+			return $value;
+		}
+		$post  = $this->get_post_data();
+		$clear = $this->get_field_key($key) . '_clear';
+		if (isset($post[$clear]) && $post[$clear] === '1') {
+			return '';
+		}
+		return (string) $this->get_option($key, '');
+	}
+
+	/**
+	 * @param string $key
+	 * @param string $value
+	 * @return string
+	 */
+	public function validate_adjust_percent_field($key, $value) {
+		return (string) NoHoldPay_Adjustment::clean_percent(is_string($value) ? wp_unslash($value) : 0);
+	}
+
+	/**
+	 * @param string $key
+	 * @param string $value
+	 * @return string
+	 */
+	public function validate_adjust_fixed_field($key, $value) {
+		return (string) NoHoldPay_Adjustment::clean_amount(is_string($value) ? wp_unslash($value) : 0);
+	}
+
+	/**
+	 * Plain text: this becomes a line name on orders and in emails.
+	 *
+	 * @param string $key
+	 * @param string $value
+	 * @return string
+	 */
+	public function validate_adjust_label_field($key, $value) {
+		$value = is_string($value) ? sanitize_text_field(wp_unslash($value)) : '';
+		return function_exists('mb_substr') ? mb_substr($value, 0, 100) : substr($value, 0, 100);
 	}
 
 	/**
@@ -77,108 +387,6 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		$saved = parent::process_admin_options();
 		NoHoldPay_API::refresh_payable_snapshot();
 		return $saved;
-	}
-
-	/**
-	 * The configuration warning shown inline on the gateway settings screen.
-	 * Empty when nothing is known to be wrong.
-	 *
-	 * @return string
-	 */
-	public static function wallet_notice() {
-		$problem = NoHoldPay_API::config_problem();
-		if ($problem === '' || NoHoldPay_API::get_api_key() === '') {
-			return '';
-		}
-
-		$html  = '<div class="notice notice-error inline" style="max-width:900px;margin:0 0 18px;"><p><strong>';
-		$html .= esc_html__('Crypto payments cannot be taken yet.', 'noholdpay-non-custodial-crypto-payments');
-		$html .= '</strong><br />' . esc_html($problem . ' ' . NoHoldPay_API::config_problem_fix());
-		$html .= '<br />' . esc_html__('The payment methods still appear at checkout, and every order placed with them will fail until this is fixed.', 'noholdpay-non-custodial-crypto-payments');
-		$html .= '</p></div>';
-
-		return $html;
-	}
-
-	/**
-	 * The warning appended to the payment method at checkout, for shop
-	 * managers only.
-	 *
-	 * Deliberately never shown to buyers: naming a store's configuration fault
-	 * on a public checkout leaks operational detail and reads as a broken
-	 * shop. A merchant testing their own checkout while logged in sees exactly
-	 * what is wrong; everyone else sees the normal method description and, if
-	 * they try to pay, the neutral failure notice.
-	 *
-	 * @return string Plain text, empty when there is nothing to report.
-	 */
-	public static function checkout_warning() {
-		if (!function_exists('current_user_can') || !current_user_can('manage_woocommerce')) {
-			return '';
-		}
-		$problem = NoHoldPay_API::config_problem();
-		if ($problem === '') {
-			return '';
-		}
-		return sprintf(
-			/* translators: %s: the configuration problem, one sentence */
-			__('Store notice, visible only to you: %s Orders placed with this method will fail until it is fixed.', 'noholdpay-non-custodial-crypto-payments'),
-			$problem
-		);
-	}
-
-	/**
-	 * Append the shop-manager warning to this gateway's checkout description.
-	 * Registered once for every NoHoldPay method (the base one and each coin
-	 * group) rather than per instance.
-	 *
-	 * @param string $description
-	 * @param string $gateway_id
-	 * @return string
-	 */
-	public static function append_checkout_warning($description, $gateway_id) {
-		if ($gateway_id !== NOHOLDPAY_GATEWAY_ID && strpos((string) $gateway_id, 'noholdpay_grp_') !== 0) {
-			return $description;
-		}
-
-		$warning = self::checkout_warning();
-		if ($warning === '') {
-			return $description;
-		}
-
-		$notice = '<strong class="noholdpay-checkout-warning">' . esc_html($warning) . '</strong>';
-
-		return ($description === '') ? $notice : $description . '<br />' . $notice;
-	}
-
-	/**
-	 * The branded header (official logo + documentation links) shown at the top of
-	 * the settings screen. All dynamic parts are escaped; the markup is static.
-	 * The light card keeps the dark wordmark readable under any admin colour scheme.
-	 *
-	 * @return string
-	 */
-	public static function brand_header() {
-		$links = array(
-			array(__('Quickstart', 'noholdpay-non-custodial-crypto-payments'), NOHOLDPAY_DOCS_URL . '/docs/quickstart'),
-			array(__('API keys', 'noholdpay-non-custodial-crypto-payments'), NOHOLDPAY_DOCS_URL . '/docs/api-keys'),
-			array(__('Webhooks', 'noholdpay-non-custodial-crypto-payments'), NOHOLDPAY_DOCS_URL . '/docs/webhooks'),
-			array(__('All documentation', 'noholdpay-non-custodial-crypto-payments'), NOHOLDPAY_DOCS_URL),
-		);
-
-		$parts = array();
-		foreach ($links as $l) {
-			$parts[] = '<a href="' . esc_url($l[1]) . '" target="_blank" rel="noopener noreferrer">' . esc_html($l[0]) . '</a>';
-		}
-
-		$html  = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between;background:#fff;border:1px solid #dcdcde;border-radius:10px;padding:14px 18px;margin:6px 0 18px;max-width:900px;">';
-		$html .= '<img src="' . esc_url(NOHOLDPAY_LOGO_URL) . '" alt="' . esc_attr__('NoHoldPay', 'noholdpay-non-custodial-crypto-payments') . '" style="height:32px;width:auto;" />';
-		$html .= '<div style="font-size:13px;line-height:1.6;">';
-		$html .= '<span style="color:#646970;margin-right:8px;">' . esc_html__('Documentation', 'noholdpay-non-custodial-crypto-payments') . '</span>';
-		$html .= implode(' <span style="color:#c3c4c7;">&middot;</span> ', $parts);
-		$html .= '</div></div>';
-
-		return $html;
 	}
 
 	public function init_form_fields() {
@@ -197,111 +405,184 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 				'label'   => __('Enable NoHoldPay', 'noholdpay-non-custodial-crypto-payments'),
 				'default' => 'no',
 			),
-			'title' => array(
-				'title'       => __('Title', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'text',
-				'description' => __('Shown to the buyer as the payment method name (used when no coin groups are configured, or for the "Pay with crypto coins" method).', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => __('Pay with crypto', 'noholdpay-non-custodial-crypto-payments'),
-				'desc_tip'    => true,
-			),
-			'description' => array(
-				'title'   => __('Description', 'noholdpay-non-custodial-crypto-payments'),
-				'type'    => 'textarea',
-				'default' => __('Pay with Bitcoin, Ethereum, USDC, USDT and more. You will be redirected to a secure crypto checkout.', 'noholdpay-non-custodial-crypto-payments'),
-			),
+
+			// Setup.
 			'api_key' => array(
-				'title'       => __('API Key', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'text',
-				'description' => __('Your NoHoldPay API key. A pk_test_ key runs against testnets and a pk_live_ key against mainnet. The key prefix fixes the mode.', 'noholdpay-non-custodial-crypto-payments'),
+				'title'       => __('API key', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'noholdpay_secret',
+				'description' => __('Use pk_test_ for testing and pk_live_ for real payments.', 'noholdpay-non-custodial-crypto-payments'),
 				'default'     => '',
-			),
-			'api_url' => array(
-				'title'       => __('API Base URL', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'text',
-				'description' => __('Leave as the default unless you run a self-hosted NoHoldPay instance.', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => NoHoldPay_API::DEFAULT_API_URL,
-				'desc_tip'    => true,
 			),
 			'webhook_secret' => array(
-				'title'       => __('Webhook Signing Secret', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'text',
-				'description' => sprintf(
-					/* translators: %s: webhook URL */
-					__('Add this URL as the webhook endpoint on your API key in the NoHoldPay dashboard, then paste the signing secret here: %s', 'noholdpay-non-custodial-crypto-payments'),
-					'<code>' . esc_html(self::get_webhook_url()) . '</code>'
-				),
+				'title'       => __('Signing secret', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'noholdpay_secret',
+				'description' => __('NoHoldPay shows this once, when you add the webhook URL.', 'noholdpay-non-custodial-crypto-payments'),
 				'default'     => '',
 			),
-			'webhook_tolerance' => array(
-				'title'       => __('Webhook Time Tolerance (seconds)', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'number',
-				'description' => __('How far the webhook timestamp may differ from this server clock before it is rejected (replay protection). Default 300, minimum 60. The right fix for a rejected webhook is to sync the server time (NTP).', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => '300',
-				'desc_tip'    => true,
+
+			// Checkout.
+			'title' => array(
+				'title'       => __('Name', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'text',
+				'description' => __('Shown at checkout.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => __('Pay with crypto via NoHoldPay', 'noholdpay-non-custodial-crypto-payments'),
+			),
+			'description' => array(
+				'title'       => __('Description', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'textarea',
+				'description' => __('Shown when a buyer selects this option. {coins} lists the coins you accept.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => __('Pay with {coins}.', 'noholdpay-non-custodial-crypto-payments'),
 			),
 			'min_amount' => array(
-				'title'       => __('Minimum Order Total', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'number',
-				'description' => __('Only offer NoHoldPay when the order total is at least this amount. Set 0 for no minimum.', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => '0',
-				'desc_tip'    => true,
+				'title'             => __('Minimum order total', 'noholdpay-non-custodial-crypto-payments'),
+				'type'              => 'number',
+				'description'       => __('Hide crypto payments below this total. 0 means no minimum.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'           => '0',
+				'placeholder'       => '0',
+				'custom_attributes' => array('min' => '0', 'step' => 'any'),
 			),
-			'status_pending' => array(
-				'title'       => __('Awaiting Payment Status', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'select',
-				'options'     => $statuses,
-				'description' => __('Where the order waits while the buyer completes the crypto checkout. "Pending payment" is the WooCommerce status for an order whose payment has not been made yet, so it is what a buyer should see, and it is the status WooCommerce lets a buyer return to and pay. "On hold" reads to a buyer as though their order needs review, and WooCommerce will not let them resume payment from it unless this plugin is active to permit it. Stock is protected either way: on hold reduces stock straight away, and pending payment holds it for the checkout window and then commits it as soon as the payment is seen on-chain.', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => 'pending',
-			),
-			'resume_email' => array(
-				'title'       => __('Resume Payment Email', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'checkbox',
-				'label'       => __('Email the buyer a link to finish paying', 'noholdpay-non-custodial-crypto-payments'),
-				'description' => __('Sent once, as soon as the crypto checkout opens, so a buyer who closes the tab or loses the link can come back and pay. WooCommerce sends no email of its own for an order that is only awaiting payment, so without this the buyer has nothing to return to. The link asks for a fresh exchange rate when it is clicked, so it keeps working after the original checkout goes stale. Wording lives under WooCommerce > Settings > Emails, where the email can also be switched off; it is sent only when both switches are on.', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => 'yes',
-			),
-			'status_confirmed' => array(
-				'title'       => __('Confirmed (Paid) Status', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'select',
-				'options'     => $statuses,
-				'description' => __('The order moves here once a crypto payment is fully confirmed. This is the safe-to-fulfil status.', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => 'processing',
-				'desc_tip'    => true,
-			),
-			'status_failed' => array(
-				'title'   => __('Expired / Cancelled Status', 'noholdpay-non-custodial-crypto-payments'),
-				'type'    => 'select',
-				'options' => $statuses,
-				'default' => 'cancelled',
-			),
-			'status_refunded' => array(
-				'title'   => __('Refunded Status', 'noholdpay-non-custodial-crypto-payments'),
-				'type'    => 'select',
-				'options' => $statuses,
-				'default' => 'refunded',
-			),
-			'debug' => array(
-				'title'       => __('Debug Logging', 'noholdpay-non-custodial-crypto-payments'),
-				'type'        => 'checkbox',
-				'label'       => __('Log diagnostics to WooCommerce > Status > Logs (source noholdpay)', 'noholdpay-non-custodial-crypto-payments'),
-				'default'     => 'no',
-			),
-			'groups_title' => array(
-				'title'       => __('Coin groups', 'noholdpay-non-custodial-crypto-payments'),
+			'adjust_title' => array(
+				'title'       => __('Discount or fee', 'noholdpay-non-custodial-crypto-payments'),
 				'type'        => 'title',
-				'description' => __('Coin groups turn your accepted coins into clear choices at checkout. Each enabled group appears as its own payment method (for example Stablecoins or Privacy coins), and choosing it opens the crypto checkout on that group\'s coins. Tick "Restrict to these coins" to stop buyers paying with a coin outside the group, or leave it unticked so the coins are only pre-selected and buyers can still switch.', 'noholdpay-non-custodial-crypto-payments'),
+				'description' => __('Change the price for buyers who pay with crypto. Coin groups can have their own.', 'noholdpay-non-custodial-crypto-payments'),
 			),
+			'adjust_type' => array(
+				'title'   => __('Type', 'noholdpay-non-custodial-crypto-payments'),
+				'type'    => 'select',
+				'options' => array(
+					'none'     => __('None', 'noholdpay-non-custodial-crypto-payments'),
+					'discount' => __('Discount', 'noholdpay-non-custodial-crypto-payments'),
+					'fee'      => __('Fee', 'noholdpay-non-custodial-crypto-payments'),
+				),
+				'default' => 'none',
+			),
+			'adjust_percent' => array(
+				'title'             => __('Percentage (%)', 'noholdpay-non-custodial-crypto-payments'),
+				'type'              => 'number',
+				'default'           => '0',
+				'placeholder'       => '0',
+				'custom_attributes' => array('min' => '0', 'max' => (string) NoHoldPay_Adjustment::MAX_PERCENT, 'step' => '0.01'),
+			),
+			'adjust_fixed' => array(
+				'title'             => sprintf(
+					/* translators: %s: currency symbol */
+					__('Fixed amount (%s)', 'noholdpay-non-custodial-crypto-payments'),
+					html_entity_decode(get_woocommerce_currency_symbol(), ENT_QUOTES, 'UTF-8')
+				),
+				'type'              => 'number',
+				'description'       => __('Added to the percentage.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'           => '0',
+				'placeholder'       => '0',
+				'custom_attributes' => array('min' => '0', 'step' => 'any'),
+			),
+			'adjust_base' => array(
+				'title'       => __('Calculate on', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'select',
+				'options'     => array(
+					'subtotal' => __('Subtotal (before coupons, shipping and tax)', 'noholdpay-non-custodial-crypto-payments'),
+					'total'    => __('Total (after coupons, shipping and tax)', 'noholdpay-non-custodial-crypto-payments'),
+				),
+				'description' => __('What the percentage is based on. Also used in coin groups.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'subtotal',
+			),
+			'adjust_label' => array(
+				'title'       => __('Label', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'text',
+				'description' => __('Shown in the order total. Leave blank for an automatic label. Groups with their own amounts always use the automatic one.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => '',
+			),
+
+			// Coin groups.
 			'show_all_coins' => array(
-				'title'       => __('Show "Pay with crypto coins"', 'noholdpay-non-custodial-crypto-payments'),
+				'title'       => __('Default payment method', 'noholdpay-non-custodial-crypto-payments'),
 				'type'        => 'checkbox',
-				'label'       => __('When groups exist, also offer a "Pay with crypto coins" method with all of your accepted coins', 'noholdpay-non-custodial-crypto-payments'),
+				'label'       => sprintf(
+					/* translators: %s: payment method name, for example Pay with crypto */
+					__('Show "%s" at checkout', 'noholdpay-non-custodial-crypto-payments'),
+					self::main_method_name()
+				),
+				'description' => __('Accepts all your coins. Untick to show only your groups.', 'noholdpay-non-custodial-crypto-payments'),
 				'default'     => 'yes',
 			),
 			'token_groups' => array(
 				'title' => __('Groups', 'noholdpay-non-custodial-crypto-payments'),
 				'type'  => 'coin_groups',
 			),
+
+			// Orders.
+			'status_pending' => array(
+				'title'       => __('Waiting for payment', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'select',
+				'options'     => self::mark_default($statuses, 'pending'),
+				'description' => __('While the buyer is paying.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'pending',
+			),
+			'status_confirmed' => array(
+				'title'       => __('Paid', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'select',
+				'options'     => self::mark_default($statuses, 'processing'),
+				'description' => __('When the payment is confirmed.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'processing',
+			),
+			'status_failed' => array(
+				'title'       => __('Expired or cancelled', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'select',
+				'options'     => self::mark_default($statuses, 'cancelled'),
+				'description' => __('When a payment expires, fails or is cancelled.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'cancelled',
+			),
+			'status_refunded' => array(
+				'title'       => __('Refunded', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'select',
+				'options'     => self::mark_default($statuses, 'refunded'),
+				'description' => __('When you mark the payment as refunded in NoHoldPay.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'refunded',
+			),
+			'resume_email' => array(
+				'title'       => __('Payment link email', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'checkbox',
+				'label'       => __('Email buyers a link to finish paying', 'noholdpay-non-custodial-crypto-payments'),
+				'description' => __('Sent once per order. It must also be on under WooCommerce > Settings > Emails.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'yes',
+			),
+
+			// Advanced, at the end of the Setup tab.
+			'api_url' => array(
+				'title'       => __('API address', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'text',
+				'description' => __('The address of the NoHoldPay API.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => NoHoldPay_API::DEFAULT_API_URL,
+			),
+			'webhook_tolerance' => array(
+				'title'             => __('Webhook time limit (seconds)', 'noholdpay-non-custodial-crypto-payments'),
+				'type'              => 'number',
+				'description'       => __('Rejects order updates older than this. Minimum 60. If valid updates are rejected, check your server clock.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'           => '300',
+				'custom_attributes' => array('min' => '60', 'step' => '1'),
+			),
+			'debug' => array(
+				'title'       => __('Debug log', 'noholdpay-non-custodial-crypto-payments'),
+				'type'        => 'checkbox',
+				'label'       => __('Enable debug log', 'noholdpay-non-custodial-crypto-payments'),
+				'description' => __('For troubleshooting. Logs are under WooCommerce > Status > Logs.', 'noholdpay-non-custodial-crypto-payments'),
+				'default'     => 'no',
+			),
 		);
+	}
+
+	/**
+	 * Mark the default choice in a list of order statuses.
+	 *
+	 * @param array  $statuses
+	 * @param string $slug
+	 * @return array
+	 */
+	private static function mark_default($statuses, $slug) {
+		if (isset($statuses[$slug])) {
+			/* translators: %s: order status name */
+			$statuses[$slug] = sprintf(__('%s (default)', 'noholdpay-non-custodial-crypto-payments'), $statuses[$slug]);
+		}
+		return $statuses;
 	}
 
 	/**
@@ -316,12 +597,14 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		}
 		// A missing wallet deliberately does NOT hide the method. A payment
 		// option that silently vanishes tells the merchant nothing and looks
-		// like a broken store; the problem is reported instead, on the gateway
-		// settings screen, as an admin notice, and on the checkout itself for
-		// anyone who can manage the store. See NoHoldPay_API::config_problem().
+		// like a broken store; the problem is reported in the admin instead,
+		// never on the checkout. See NoHoldPay_API::config_problem().
 		$min = (float) NoHoldPay_API::get_setting('min_amount', 0);
 		if ($min > 0 && function_exists('WC') && WC()->cart) {
-			$total = (float) WC()->cart->get_total('edit');
+			// Judged before this plugin's own discount or fee, so choosing the
+			// method can never be what makes it unavailable.
+			$total = (float) WC()->cart->get_total('edit') - NoHoldPay_Adjustment::in_cart_total(WC()->cart);
+			$total = round($total, wc_get_price_decimals());
 			if ($total > 0 && $total < $min) {
 				return false;
 			}
@@ -353,7 +636,7 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 	 */
 	public static function start_payment($order, $group) {
 		if (!$order) {
-			wc_add_notice(__('We could not start the crypto checkout. Please try again or choose another payment method.', 'noholdpay-non-custodial-crypto-payments'), 'error');
+			wc_add_notice(__('We could not start the crypto payment. Please try again or choose another payment method.', 'noholdpay-non-custodial-crypto-payments'), 'error');
 			return array('result' => 'failure');
 		}
 
@@ -471,22 +754,22 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 
 		if (!$result['ok'] || empty($result['data']['checkout_url'])) {
 			NoHoldPay_API::log('error', 'Create payment failed for order ' . $order_id . ': ' . $result['code'] . ' ' . $result['message']);
-			$notice = __('We could not start the crypto checkout. Please try again or choose another payment method.', 'noholdpay-non-custodial-crypto-payments');
-			// Surface the exact reason to whoever can act on it: anyone who can
-			// manage the store (a merchant testing their own checkout), or any
-			// visitor once Debug logging is deliberately switched on. The same
-			// line always reaches WooCommerce > Status > Logs, source noholdpay.
-			// Ordinary buyers see only the neutral sentence above.
-			$show_reason = (NoHoldPay_API::get_setting('debug', 'no') === 'yes')
-				|| (function_exists('current_user_can') && current_user_can('manage_woocommerce'));
-			if ($show_reason && $result['code'] !== '') {
-				$notice .= ' [' . esc_html($result['code']) . ': ' . esc_html($result['message']) . ']';
-			}
-			wc_add_notice($notice, 'error');
+			// The buyer gets a neutral message whoever they are and whatever the
+			// debug setting says. The reason goes where the store can act on it:
+			// the order, the settings screen and the log.
+			$reason = trim($result['code'] . ': ' . wp_strip_all_tags((string) $result['message']), ': ');
+			$order->add_order_note(sprintf(
+				/* translators: %s: reason reported by NoHoldPay */
+				__('Crypto payment could not start. Reason: %s', 'noholdpay-non-custodial-crypto-payments'),
+				$reason
+			));
+			NoHoldPay_API::record_failure($reason);
+			wc_add_notice(__('We could not start the crypto payment. Please try again or choose another payment method.', 'noholdpay-non-custodial-crypto-payments'), 'error');
 			return array('result' => 'failure');
 		}
 
 		$payment = $result['data'];
+		NoHoldPay_API::clear_failure();
 
 		$pending_status = NoHoldPay_API::get_setting('status_pending', NOHOLDPAY_DEFAULT_PENDING_STATUS);
 		// The note is recorded directly rather than handed to update_status(),
@@ -499,7 +782,7 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		// always traceable from the order.
 		$order->add_order_note(sprintf(
 			/* translators: %s: payment id */
-			__('NoHoldPay checkout created. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
+			__('Crypto payment started. Payment ID: %s', 'noholdpay-non-custodial-crypto-payments'),
 			$payment['id']
 		));
 		if ($order->get_status() !== $pending_status) {
@@ -630,11 +913,11 @@ class NoHoldPay_Gateway extends WC_Payment_Gateway {
 		ob_start();
 		?>
 		<tr valign="top">
-			<th scope="row" class="titledesc"><?php echo esc_html__('Groups', 'noholdpay-non-custodial-crypto-payments'); ?></th>
+			<th scope="row" class="titledesc"><?php echo esc_html__('Your groups', 'noholdpay-non-custodial-crypto-payments'); ?></th>
 			<td class="forminp">
 				<input type="hidden" id="noholdpay-token-groups" name="<?php echo esc_attr($field_key); ?>" value="<?php echo esc_attr($value); ?>" />
 				<div id="noholdpay-groups"></div>
-				<p><button type="button" id="noholdpay-add-group" class="button"><?php echo esc_html__('Add group', 'noholdpay-non-custodial-crypto-payments'); ?></button></p>
+				<p><button type="button" id="noholdpay-add-group" class="button button-secondary"><?php echo esc_html__('Add group', 'noholdpay-non-custodial-crypto-payments'); ?></button></p>
 			</td>
 		</tr>
 		<?php

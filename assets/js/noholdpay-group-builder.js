@@ -4,6 +4,7 @@
 
 	var cfg = window.noholdpayBuilder || {};
 	var L = cfg.i18n || {};
+	var ui = window.noholdpaySettingsUi || {};
 
 	$( function () {
 		var $hidden = $( '#noholdpay-token-groups' );
@@ -23,6 +24,7 @@
 			groups = [];
 		}
 
+		var SEARCH_FROM = 10;
 		var allTokens = [];
 		var coinsLoaded = false;
 		var coinsError = '';
@@ -42,7 +44,8 @@
 			return 'g' + Math.random().toString( 36 ).slice( 2, 10 );
 		}
 
-		function serialize() {
+		// Pass silent when nothing was edited, so the form is not marked changed.
+		function serialize( silent ) {
 			if ( ! rendered ) {
 				return;
 			}
@@ -57,11 +60,123 @@
 					tokens: ( $g.data( 'tokens' ) || [] ).slice(),
 					default_token: $g.find( '.noholdpay-default' ).val() || '',
 					enabled: $g.find( '.noholdpay-enabled' ).is( ':checked' ),
-					restrict: $g.find( '.noholdpay-restrict' ).is( ':checked' ),
+					restrict: ! $g.find( '.noholdpay-switching' ).is( ':checked' ),
+					adjust: $g.find( '.noholdpay-adjust' ).val() || 'default',
+					adjust_percent: $g.find( '.noholdpay-adjust-percent' ).val() || 0,
+					adjust_fixed: $g.find( '.noholdpay-adjust-fixed' ).val() || 0,
 					sort_order: idx,
 				} );
 			} );
-			$hidden.val( JSON.stringify( out ) );
+			var json = JSON.stringify( out );
+			var changed = json !== $hidden.val();
+			$hidden.val( json );
+			// Without a group that is on, the default method is always shown, so
+			// switching it off would do nothing.
+			$( '#woocommerce_noholdpay_show_all_coins' ).closest( 'tr' ).toggle( $container.find( '.noholdpay-group:not(.is-disabled)' ).length > 0 );
+			$( document ).trigger( 'noholdpay:groups-changed' );
+			// Coins and ordering are not form fields, so WooCommerce would leave
+			// its Save button disabled after editing only those.
+			if ( changed && silent !== true ) {
+				$hidden.trigger( 'change' );
+			}
+		}
+
+		function currentTokens( $g ) {
+			return $g.data( 'tokens' ) || [];
+		}
+
+		// "USDC (Ethereum)" for the picker's CHAIN:SYMBOL.
+		function tokenLabel( value ) {
+			for ( var i = 0; i < allTokens.length; i++ ) {
+				if ( allTokens[ i ].value === value ) {
+					return L.coinOn
+						.replace( '%1$s', function () { return allTokens[ i ].symbol; } )
+						.replace( '%2$s', function () { return allTokens[ i ].chain_name; } );
+				}
+			}
+			return value;
+		}
+
+		// {coins} as the checkout will write it. Keep in step with
+		// NoHoldPay_Coins::fill().
+		function fillCoins( text, tokens ) {
+			var symbols = [];
+			tokens.forEach( function ( value ) {
+				var symbol = value.slice( value.lastIndexOf( ':' ) + 1 );
+				if ( symbol && symbols.indexOf( symbol ) === -1 ) {
+					symbols.push( symbol );
+				}
+			} );
+			var first = ( cfg.coinsFirst || [] ).filter( function ( symbol ) {
+				return symbols.indexOf( symbol ) !== -1;
+			} );
+			symbols = first.concat( symbols.filter( function ( symbol ) {
+				return first.indexOf( symbol ) === -1;
+			} ) );
+
+			var named = cfg.coinsNamed || 5;
+			var list = symbols[ 0 ] || L.crypto;
+			if ( symbols.length > named ) {
+				var rest = symbols.length - named;
+				var tens = rest - ( rest % 10 );
+				list = ( rest === 1 ? L.coinsMoreOne : L.coinsMore )
+					.replace( '%1$s', symbols.slice( 0, named ).join( ', ' ) )
+					.replace( '%2$s', rest > 10 && rest !== tens ? tens + '+' : rest );
+			} else if ( symbols.length > 1 ) {
+				list = L.coinsOr
+					.replace( '%1$s', symbols.slice( 0, -1 ).join( ', ' ) )
+					.replace( '%2$s', symbols[ symbols.length - 1 ] );
+			}
+			return text.split( '{coins}' ).join( list );
+		}
+
+		// Everything on the card that follows from its fields: the summary in the
+		// header, the checkout preview, and which options apply.
+		function refreshSummary( $g ) {
+			var name = $.trim( $g.find( '.noholdpay-name' ).val() || '' );
+			var n = currentTokens( $g ).length;
+			var mode = $g.find( '.noholdpay-adjust' ).val();
+			var own = mode === 'discount' || mode === 'fee';
+			var switching = $g.find( '.noholdpay-switching' ).is( ':checked' );
+			var enabled = $g.find( '.noholdpay-enabled' ).is( ':checked' );
+			var tag = '';
+			var type = mode;
+			if ( own ) {
+				tag = ui.summary( mode, $g.find( '.noholdpay-adjust-percent' ).val(), $g.find( '.noholdpay-adjust-fixed' ).val() );
+			} else if ( mode === 'default' ) {
+				tag = ui.defaultSummary();
+				type = $( '#woocommerce_noholdpay_adjust_type' ).val();
+			}
+
+			$g.find( '.noholdpay-group-title' ).text( name || L.untitled );
+			$g.find( '.noholdpay-sum-coins' )
+				.text( n === 0 ? L.coinNone : n === 1 ? L.coinOne : L.coinMany.replace( '%d', n ) )
+				.toggleClass( 'is-warn', n === 0 );
+			$g.find( '.noholdpay-sum-adjust' )
+				.text( tag )
+				.prop( 'hidden', ! tag )
+				.toggleClass( 'is-ok', type === 'discount' )
+				.toggleClass( 'is-warn', type === 'fee' );
+
+			var text = fillCoins( $.trim( $g.find( '.noholdpay-desc' ).val() || '' ), currentTokens( $g ) );
+			$g.find( '.noholdpay-preview-cap' ).text( enabled ? L.preview : L.previewOff );
+			$g.find( '.noholdpay-preview-desc' ).text( text ).prop( 'hidden', ! text );
+
+			$g.toggleClass( 'is-disabled', ! enabled );
+			$g.toggleClass( 'has-own-adjust', own );
+			$g.find( '.noholdpay-adjust-amounts' ).prop( 'hidden', ! own );
+			$g.find( '.noholdpay-adjust-switch' ).prop( 'hidden', ! ( own && switching ) );
+			// Only a group that allows switching opens on a chosen coin. Otherwise
+			// NoHoldPay picks, so the choice would do nothing. Nor with one coin.
+			$g.find( '.noholdpay-def-wrap' ).prop( 'hidden', ! switching || n < 2 );
+			$g.find( '.noholdpay-coins-count' ).text( n + ' ' + L.selected );
+			$g.find( '.noholdpay-clear' ).prop( 'hidden', n === 0 );
+		}
+
+		function setOpen( $g, open ) {
+			$g.toggleClass( 'is-open', open );
+			$g.find( '.noholdpay-group-body' ).prop( 'hidden', ! open );
+			$g.find( '.noholdpay-toggle' ).attr( 'aria-expanded', open ? 'true' : 'false' ).text( open ? L.close : L.edit );
 		}
 
 		// A coin chip: icon (or a monogram fallback) + symbol + network.
@@ -75,11 +190,11 @@
 				: '';
 			return (
 				'<button type="button" class="noholdpay-chip' + ( on ? ' is-on' : '' ) + '"' +
+				( t.stable ? ' data-stable="1"' : '' ) +
 				' data-value="' + esc( t.value ) + '" data-filter="' + esc( filter ) + '"' +
-				' title="' + esc( t.name + ' (' + t.chain_name + ')' ) + '">' +
+				' aria-pressed="' + ( on ? 'true' : 'false' ) + '" title="' + esc( t.name + ' (' + t.chain_name + ')' ) + '">' +
 				'<span class="noholdpay-chip-ic"><span class="noholdpay-chip-mono">' + mono + '</span>' + img + '</span>' +
 				'<span class="noholdpay-chip-sym">' + esc( t.symbol ) + '</span>' +
-				'<span class="noholdpay-chip-net">' + esc( t.chain_name ) + ( t.stable ? ' &middot; ' + esc( L.stable ) : '' ) + '</span>' +
 				'</button>'
 			);
 		}
@@ -94,20 +209,40 @@
 			}
 
 			var byChain = {},
-				order = [];
+				order = [],
+				known = {},
+				hasStable = false;
 			allTokens.forEach( function ( t ) {
 				if ( ! byChain[ t.chain ] ) {
 					byChain[ t.chain ] = { name: t.chain_name, coins: [] };
 					order.push( t.chain );
 				}
 				byChain[ t.chain ].coins.push( t );
+				known[ t.value ] = true;
+				hasStable = hasStable || t.stable;
 			} );
 
+			// A handful of coins needs no search.
 			var html =
-				'<div class="noholdpay-coin-searchwrap">' +
-				'<input type="text" class="noholdpay-coin-search" placeholder="' + esc( L.search ) + '" />' +
+				'<div class="noholdpay-coin-tools">' +
+				( allTokens.length > SEARCH_FROM ? '<input type="search" class="noholdpay-coin-search" placeholder="' + esc( L.search ) + '" aria-label="' + esc( L.search ) + '" />' : '' ) +
+				( hasStable ? '<button type="button" class="button noholdpay-pick-stable">' + esc( L.pickStable ) + '</button>' : '' ) +
+				'<button type="button" class="button-link noholdpay-clear">' + esc( L.clear ) + '</button>' +
 				'</div>' +
 				'<div class="noholdpay-coin-scroll">';
+
+			// Saved coins this API key does not offer, for example after going from
+			// test to live. Shown so they are a choice to drop, not lost unseen.
+			var missing = selected.filter( function ( value ) {
+				return ! known[ value ];
+			} );
+			if ( missing.length ) {
+				html += '<div class="noholdpay-chain is-missing"><div class="noholdpay-chain-name">' + esc( L.missing ) + '</div><div class="noholdpay-chain-coins">';
+				missing.forEach( function ( value ) {
+					html += chipHtml( { value: value, symbol: value, name: value, chain: '', chain_name: L.missing }, true );
+				} );
+				html += '</div></div>';
+			}
 			order.forEach( function ( chain ) {
 				var c = byChain[ chain ];
 				html += '<div class="noholdpay-chain"><div class="noholdpay-chain-name">' + esc( c.name ) + '</div><div class="noholdpay-chain-coins">';
@@ -150,168 +285,208 @@
 			} );
 		}
 
-		function updateCount( $g ) {
-			var n = ( $g.data( 'tokens' ) || [] ).length;
-			$g.find( '.noholdpay-coins-count' ).text( n + ' ' + ( L.selected || 'selected' ) );
-			$g.toggleClass( 'has-coins', n > 0 );
-		}
-
 		function refreshDefault( $g ) {
 			var $sel = $g.find( '.noholdpay-default' );
-			var cur = $sel.val();
-			var tokens = $g.data( 'tokens' ) || [];
+			var cur = $sel.val() || $g.data( 'default' ) || '';
+			var tokens = currentTokens( $g );
 			var html = '<option value="">' + esc( L.defaultNone ) + '</option>';
 			tokens.forEach( function ( v ) {
-				html += '<option value="' + esc( v ) + '"' + ( v === cur ? ' selected' : '' ) + '>' + esc( v ) + '</option>';
+				html += '<option value="' + esc( v ) + '"' + ( v === cur ? ' selected' : '' ) + '>' + esc( tokenLabel( v ) ) + '</option>';
 			} );
 			$sel.html( html );
-			refreshDefaultHint( $g );
 		}
 
-		// The default coin only takes effect on an unrestricted group: a
-		// restricted group sends its whole coin set as the hard filter, and
-		// NoHoldPay picks which of them the checkout opens on. Say so rather
-		// than leaving a control that silently does nothing.
-		function refreshDefaultHint( $g ) {
-			var restricted = $g.find( '.noholdpay-restrict' ).is( ':checked' );
-			var picked = $.trim( $g.find( '.noholdpay-default' ).val() || '' ) !== '';
-			$g.find( '.noholdpay-def-hint' ).toggle( restricted && picked );
+		// Show the group's own logo, or the NoHoldPay one the checkout falls back
+		// to. A URL that does not load is said so rather than left to be noticed
+		// at checkout.
+		function refreshLogo( $g ) {
+			var url = $.trim( $g.find( '.noholdpay-image' ).val() || '' );
+			$g.find( '.noholdpay-image-reset' ).prop( 'hidden', ! url );
+			$g.find( '.noholdpay-image-bad' ).prop( 'hidden', true );
+			$g.find( '.noholdpay-logo-img' ).attr( 'src', url || cfg.markUrl );
 		}
 
-		// Reflect whether the group logo URL resolves to a real image: show it and
-		// hide the monogram on success, fall back to the monogram on failure.
-		// (load/error do not bubble, so this is bound per element, not delegated.)
-		function bindLogo( $g ) {
-			var $img = $g.find( '.noholdpay-image-preview' );
-			var $logo = $g.find( '.noholdpay-group-logo' );
-			var hasUrl = function () {
-				return $.trim( $g.find( '.noholdpay-image' ).val() || '' ) !== '';
-			};
-			$img.on( 'load', function () {
-				if ( hasUrl() && this.naturalWidth > 0 ) {
-					$logo.addClass( 'has-img' );
-					$( this ).show();
-				}
-			} ).on( 'error', function () {
-				$( this ).hide();
-				$logo.removeClass( 'has-img' );
-			} );
-			var el = $img.get( 0 );
-			if ( el && el.getAttribute( 'src' ) && el.complete ) {
-				if ( el.naturalWidth > 0 && hasUrl() ) {
-					$logo.addClass( 'has-img' );
-				} else {
-					$img.hide();
-					$logo.removeClass( 'has-img' );
-				}
-			}
-		}
-
-		function addGroupCard( group ) {
+		function addGroupCard( group, open ) {
 			if ( $container.find( '.noholdpay-empty' ).length ) {
 				$container.empty();
 			}
 			var $g = $( '<div class="noholdpay-group"></div>' );
 			$g.attr( 'data-gid', group.id || uid() );
 			$g.data( 'tokens', ( group.tokens || [] ).slice() );
+			$g.data( 'default', group.default_token || '' );
 
-			var enabledChecked = group.enabled === false ? '' : ' checked';
-			var restrictChecked = group.restrict === false ? '' : ' checked';
-			var imgShown = group.image ? '' : ' style="display:none;"';
-			var logoClass = group.image ? ' has-img' : '';
+			var adjust = [ 'none', 'discount', 'fee' ].indexOf( group.adjust ) === -1 ? 'default' : group.adjust;
+			var symbol = ( ui.price && ui.price.symbol ) || '';
+			function option( value, label ) {
+				return '<option value="' + value + '"' + ( adjust === value ? ' selected' : '' ) + '>' + esc( label ) + '</option>';
+			}
+			var logo = '<img class="noholdpay-logo-img" alt="">';
 
 			$g.html(
 				'<div class="noholdpay-group-head">' +
-					'<span class="noholdpay-group-logo' + logoClass + '"><img class="noholdpay-image-preview" alt=""' + imgShown + ' src="' + esc( group.image || '' ) + '"><span class="noholdpay-group-logo-ph">' + esc( ( group.name || 'G' ).charAt( 0 ).toUpperCase() ) + '</span></span>' +
-					'<input type="text" class="noholdpay-name" placeholder="' + esc( L.name ) + '" value="' + esc( group.name || '' ) + '">' +
-					'<label class="noholdpay-switch"><input type="checkbox" class="noholdpay-enabled"' + enabledChecked + '><span>' + esc( L.enabled ) + '</span></label>' +
-					'<button type="button" class="button-link noholdpay-remove" title="' + esc( L.remove ) + '"><span class="dashicons dashicons-trash"></span></button>' +
+					'<span class="noholdpay-group-logo">' + logo + '</span>' +
+					'<strong class="noholdpay-group-title"></strong>' +
+					'<span class="noholdpay-badge noholdpay-sum-coins"></span>' +
+					'<span class="noholdpay-badge noholdpay-sum-adjust" hidden></span>' +
+					'<span class="noholdpay-group-actions">' +
+						'<label class="noholdpay-switch"><input type="checkbox" class="noholdpay-enabled"' + ( group.enabled === false ? '' : ' checked' ) + '><span>' + esc( L.enabled ) + '</span></label>' +
+						'<button type="button" class="button noholdpay-up" title="' + esc( L.moveUp ) + '" aria-label="' + esc( L.moveUp ) + '"><span class="dashicons dashicons-arrow-up-alt2"></span></button>' +
+						'<button type="button" class="button noholdpay-down" title="' + esc( L.moveDown ) + '" aria-label="' + esc( L.moveDown ) + '"><span class="dashicons dashicons-arrow-down-alt2"></span></button>' +
+						'<button type="button" class="button noholdpay-toggle" aria-expanded="false"></button>' +
+					'</span>' +
 				'</div>' +
 				'<div class="noholdpay-group-body">' +
-					'<div class="noholdpay-row">' +
-						'<label class="noholdpay-lbl">' + esc( L.desc ) + '<input type="text" class="noholdpay-desc" value="' + esc( group.description || '' ) + '"></label>' +
+					'<div class="noholdpay-preview">' +
+						'<span class="noholdpay-preview-cap"></span>' +
+						'<div class="noholdpay-preview-card">' +
+							'<span class="noholdpay-preview-radio" aria-hidden="true"></span>' +
+							'<div><div class="noholdpay-preview-line">' + logo + '<span class="noholdpay-group-title"></span><span class="noholdpay-badge noholdpay-sum-adjust" hidden></span></div>' +
+							'<div class="noholdpay-preview-desc"></div></div>' +
+						'</div>' +
 					'</div>' +
-					'<div class="noholdpay-row noholdpay-logo-row">' +
-						'<label class="noholdpay-lbl">' + esc( L.image ) + '<input type="text" class="noholdpay-image" placeholder="https://..." value="' + esc( group.image || '' ) + '"></label>' +
-						'<span class="noholdpay-hint">' + esc( L.imageHint ) + '</span>' +
+
+					'<div class="noholdpay-section noholdpay-cols">' +
+						'<label class="noholdpay-lbl">' + esc( L.name ) + '<input type="text" class="noholdpay-name" maxlength="50" placeholder="' + esc( L.nameHint ) + '" value="' + esc( group.name || '' ) + '"></label>' +
+						'<label class="noholdpay-lbl">' + esc( L.desc ) + '<input type="text" class="noholdpay-desc" maxlength="200" value="' + esc( group.description || '' ) + '"><span class="noholdpay-hint">' + esc( L.descHint ) + '</span></label>' +
+						'<div class="noholdpay-logo-row"><span class="noholdpay-lbl">' + esc( L.image ) + '</span>' +
+							'<div class="noholdpay-inline"><span class="noholdpay-group-logo">' + logo + '</span>' +
+							'<button type="button" class="button noholdpay-image-choose">' + esc( L.imageChoose ) + '</button>' +
+							'<button type="button" class="button-link noholdpay-image-url">' + esc( L.imageUrl ) + '</button>' +
+							'<button type="button" class="button-link noholdpay-image-reset" hidden>' + esc( L.imageReset ) + '</button></div>' +
+							'<input type="text" class="noholdpay-image" placeholder="https://..." aria-label="' + esc( L.imageUrl ) + '" value="' + esc( group.image || '' ) + '" hidden>' +
+							'<p class="noholdpay-image-bad" hidden>' + esc( L.imageBad ) + '</p>' +
+						'</div>' +
 					'</div>' +
-					'<div class="noholdpay-coins-head"><strong>' + esc( L.coinsHeading ) + '</strong><span class="noholdpay-coins-count"></span></div>' +
-					'<div class="noholdpay-coins"></div>' +
-					'<div class="noholdpay-group-foot">' +
-						'<label class="noholdpay-lbl noholdpay-lbl-inline">' + esc( L.def ) + '<select class="noholdpay-default"></select></label>' +
-						'<span class="noholdpay-hint noholdpay-def-hint" style="display:none;">' + esc( L.defRestricted ) + '</span>' +
-						'<label class="noholdpay-switch"><input type="checkbox" class="noholdpay-restrict"' + restrictChecked + '><span>' + esc( L.restrict ) + '</span></label>' +
-						'<span class="noholdpay-order"><button type="button" class="button noholdpay-up" title="' + esc( L.moveUp ) + '"><span class="dashicons dashicons-arrow-up-alt2"></span></button><button type="button" class="button noholdpay-down" title="' + esc( L.moveDown ) + '"><span class="dashicons dashicons-arrow-down-alt2"></span></button></span>' +
+
+					'<div class="noholdpay-section">' +
+						'<div class="noholdpay-coins-head"><span class="noholdpay-lbl">' + esc( L.coinsHeading ) + '</span><span class="noholdpay-badge noholdpay-coins-count"></span></div>' +
+						'<div class="noholdpay-coins"></div>' +
+						'<label class="noholdpay-check"><input type="checkbox" class="noholdpay-switching"' + ( group.restrict === false ? ' checked' : '' ) + '> ' + esc( L.switching ) + '</label>' +
+						'<label class="noholdpay-def-wrap">' + esc( L.def ) + ' <select class="noholdpay-default"></select><span class="noholdpay-hint">' + esc( L.defHint ) + '</span></label>' +
 					'</div>' +
+
+					'<div class="noholdpay-section">' +
+						'<span class="noholdpay-lbl">' + esc( L.adjust ) + '</span>' +
+						'<div class="noholdpay-inline">' +
+							'<select class="noholdpay-adjust" aria-label="' + esc( L.adjust ) + '">' +
+								option( 'default', L.adjustDefault ) + option( 'none', L.adjustNone ) + option( 'discount', L.adjustOff ) + option( 'fee', L.adjustFee ) +
+							'</select>' +
+							'<span class="noholdpay-inline noholdpay-adjust-amounts">' +
+								'<input type="number" min="0" max="100" step="0.01" class="noholdpay-adjust-percent" aria-label="' + esc( L.percent ) + '" value="' + esc( group.adjust_percent || 0 ) + '"> % + ' +
+								'<input type="number" min="0" step="any" class="noholdpay-adjust-fixed" aria-label="' + esc( L.fixed ) + '" value="' + esc( group.adjust_fixed || 0 ) + '"> ' + esc( symbol ) +
+							'</span>' +
+						'</div>' +
+						'<p class="noholdpay-adjust-switch">' + esc( L.adjustSwitch ) + ' <button type="button" class="button-link noholdpay-lock">' + esc( L.adjustLock ) + '</button></p>' +
+					'</div>' +
+
+					'<button type="button" class="button-link noholdpay-remove">' + esc( L.remove ) + '</button>' +
 				'</div>'
 			);
 			$container.append( $g );
 			var $coins = $g.find( '.noholdpay-coins' );
 			$coins.html( coinPickerHtml( $g.data( 'tokens' ) ) );
 			bindIcons( $coins );
-			bindLogo( $g );
+			// error does not bubble, so it is bound here and not delegated.
+			$g.find( '.noholdpay-logo-img' ).on( 'error', function () {
+				if ( $( this ).attr( 'src' ) !== cfg.markUrl ) {
+					$g.find( '.noholdpay-image-bad' ).prop( 'hidden', false );
+					$( this ).attr( 'src', cfg.markUrl );
+				}
+			} );
+			refreshLogo( $g );
 			refreshDefault( $g );
-			updateCount( $g );
+			refreshSummary( $g );
+			setOpen( $g, !! open );
+			return $g;
 		}
 
-		function renderAll() {
+		function renderAll( openIds ) {
 			rendered = true;
 			$container.empty();
 			if ( ! groups.length ) {
 				$container.html( '<p class="noholdpay-empty">' + esc( L.noGroups ) + '</p>' );
 				return;
 			}
-			groups.forEach( addGroupCard );
+			groups.forEach( function ( group ) {
+				addGroupCard( group, ( openIds || [] ).indexOf( group.id ) !== -1 );
+			} );
 		}
 
-		$container.on( 'change keyup', '.noholdpay-name, .noholdpay-desc', function () {
-			var $g = $( this ).closest( '.noholdpay-group' );
-			var nm = $.trim( $g.find( '.noholdpay-name' ).val() || '' );
-			$g.find( '.noholdpay-group-logo-ph' ).text( ( nm || 'G' ).charAt( 0 ).toUpperCase() );
+		$container.on( 'input change', '.noholdpay-name, .noholdpay-desc, .noholdpay-enabled, .noholdpay-switching, .noholdpay-adjust, .noholdpay-adjust-percent, .noholdpay-adjust-fixed', function () {
+			refreshSummary( $( this ).closest( '.noholdpay-group' ) );
 			serialize();
 		} );
-		$container.on( 'change', '.noholdpay-enabled, .noholdpay-restrict', function () {
-			var $g = $( this ).closest( '.noholdpay-group' );
-			$g.toggleClass( 'is-disabled', ! $g.find( '.noholdpay-enabled' ).is( ':checked' ) );
-			refreshDefaultHint( $g );
-			serialize();
+		// The one-click way out of the warning about switching coins.
+		$container.on( 'click', '.noholdpay-lock', function () {
+			$( this ).closest( '.noholdpay-group' ).find( '.noholdpay-switching' ).prop( 'checked', false ).trigger( 'change' );
 		} );
-		$container.on( 'keyup change', '.noholdpay-image', function () {
-			var url = $.trim( $( this ).val() || '' );
-			var $logo = $( this ).closest( '.noholdpay-group' ).find( '.noholdpay-group-logo' );
-			var $img = $logo.find( '.noholdpay-image-preview' );
-			// Update the src and let the per-card load/error handler decide whether
-			// to show the image or fall back to the monogram.
-			if ( url ) {
-				$img.attr( 'src', url );
-			} else {
-				$img.hide().removeAttr( 'src' );
-				$logo.removeClass( 'has-img' );
+		// Groups that follow the default show it in their summary.
+		$( document ).on( 'noholdpay:default-adjust', function () {
+			$container.find( '.noholdpay-group' ).each( function () {
+				refreshSummary( $( this ) );
+			} );
+		} );
+		$container.on( 'click', '.noholdpay-toggle', function () {
+			var $g = $( this ).closest( '.noholdpay-group' );
+			setOpen( $g, ! $g.hasClass( 'is-open' ) );
+		} );
+		$container.on( 'click', '.noholdpay-image-choose', function () {
+			var $input = $( this ).closest( '.noholdpay-group' ).find( '.noholdpay-image' );
+			if ( ! window.wp || ! window.wp.media ) {
+				$input.prop( 'hidden', false ).trigger( 'focus' );
+				return;
 			}
+			var frame = window.wp.media( {
+				title: L.imageTitle,
+				button: { text: L.imageUse },
+				library: { type: 'image' },
+				multiple: false,
+			} );
+			frame.on( 'select', function () {
+				var file = frame.state().get( 'selection' ).first().toJSON();
+				$input.val( file.url ).trigger( 'change' );
+			} );
+			frame.open();
+		} );
+		$container.on( 'click', '.noholdpay-image-url', function () {
+			$( this ).closest( '.noholdpay-group' ).find( '.noholdpay-image' ).prop( 'hidden', false ).trigger( 'focus' );
+		} );
+		$container.on( 'click', '.noholdpay-image-reset', function () {
+			$( this ).closest( '.noholdpay-group' ).find( '.noholdpay-image' ).val( '' ).prop( 'hidden', true ).trigger( 'change' );
+		} );
+		$container.on( 'change', '.noholdpay-image', function () {
+			refreshLogo( $( this ).closest( '.noholdpay-group' ) );
 			serialize();
 		} );
 
-		// Toggle a coin chip.
-		$container.on( 'click', '.noholdpay-chip', function () {
-			var $chip = $( this );
-			$chip.toggleClass( 'is-on' );
-			var $g = $chip.closest( '.noholdpay-group' );
-			var tokens = [];
-			$g.find( '.noholdpay-chip.is-on' ).each( function () {
-				tokens.push( $( this ).attr( 'data-value' ) );
-			} );
-			$g.data( 'tokens', tokens );
+		// Picking coins.
+		function setChips( $g, $chips, on ) {
+			$chips.toggleClass( 'is-on', on ).attr( 'aria-pressed', on ? 'true' : 'false' );
+			$g.data( 'tokens', $g.find( '.noholdpay-chip.is-on' ).map( function () {
+				return $( this ).attr( 'data-value' );
+			} ).get() );
 			refreshDefault( $g );
-			updateCount( $g );
+			refreshSummary( $g );
 			serialize();
+		}
+		$container.on( 'click', '.noholdpay-chip', function () {
+			setChips( $( this ).closest( '.noholdpay-group' ), $( this ), ! $( this ).hasClass( 'is-on' ) );
+		} );
+		$container.on( 'click', '.noholdpay-pick-stable', function () {
+			var $g = $( this ).closest( '.noholdpay-group' );
+			setChips( $g, $g.find( '.noholdpay-chip[data-stable]' ), true );
+		} );
+		$container.on( 'click', '.noholdpay-clear', function () {
+			var $g = $( this ).closest( '.noholdpay-group' );
+			setChips( $g, $g.find( '.noholdpay-chip' ), false );
 		} );
 		$container.on( 'change', '.noholdpay-default', function () {
-			refreshDefaultHint( $( this ).closest( '.noholdpay-group' ) );
+			$( this ).closest( '.noholdpay-group' ).data( 'default', $( this ).val() || '' );
 			serialize();
 		} );
 
 		// Filter chips as the merchant types.
-		$container.on( 'keyup', '.noholdpay-coin-search', function () {
+		$container.on( 'input', '.noholdpay-coin-search', function () {
 			var q = ( $( this ).val() || '' ).toLowerCase().replace( /\s+/g, ' ' ).trim();
 			var $scroll = $( this ).closest( '.noholdpay-coins' ).find( '.noholdpay-coin-scroll' );
 			var anyVisible = false;
@@ -334,7 +509,12 @@
 		} );
 
 		$container.on( 'click', '.noholdpay-remove', function () {
-			$( this ).closest( '.noholdpay-group' ).remove();
+			var $g = $( this ).closest( '.noholdpay-group' );
+			var name = $.trim( $g.find( '.noholdpay-name' ).val() || '' );
+			if ( ( name || ( $g.data( 'tokens' ) || [] ).length ) && ! window.confirm( L.removeConfirm.replace( '%s', function () { return name || L.untitled; } ) ) ) {
+				return;
+			}
+			$g.remove();
 			if ( ! $container.find( '.noholdpay-group' ).length ) {
 				$container.html( '<p class="noholdpay-empty">' + esc( L.noGroups ) + '</p>' );
 			}
@@ -357,8 +537,9 @@
 			}
 		} );
 		$addBtn.on( 'click', function () {
-			addGroupCard( { id: uid(), name: '', description: '', image: '', tokens: [], default_token: '', enabled: true, restrict: true } );
+			var $g = addGroupCard( { id: uid(), name: '', description: L.descDefault, image: '', tokens: [], default_token: '', enabled: true, restrict: true, adjust: 'default' }, true );
 			serialize();
+			$g.find( '.noholdpay-name' ).trigger( 'focus' );
 		} );
 
 		// Warn (instead of silently dropping) when a named group has no coins.
@@ -376,38 +557,78 @@
 			}
 		} );
 
-		// Load the coin catalogue, then render the group cards.
-		$addBtn.prop( 'disabled', true );
-		$container.html( '<p class="noholdpay-loading">' + esc( L.loading ) + '</p>' );
-		$.ajax( {
-			url: cfg.ajaxUrl,
-			type: 'post',
-			dataType: 'json',
-			data: {
-				action: 'noholdpay_coins',
-				nonce: cfg.nonce,
-				api_key: $( '#woocommerce_' + 'noholdpay_api_key' ).val(),
-				api_url: $( '#woocommerce_' + 'noholdpay_api_url' ).val(),
-			},
-			success: function ( res ) {
-				if ( res && res.tokens && res.tokens.length ) {
-					allTokens = res.tokens;
-					coinsLoaded = true;
-				} else if ( res && res.noCoins ) {
-					// The key worked; the account just has no wallet on it.
-					coinsError = res.noCoins;
-				} else {
-					coinsError = res && res.error ? res.error : L.coinsError;
-				}
-			},
-			error: function () {
-				coinsError = L.coinsError;
-			},
-			complete: function () {
-				$addBtn.prop( 'disabled', false );
-				renderAll();
-				serialize();
-			},
+		// Load the coin catalogue, then render the group cards. Runs again from
+		// Test connection, so a new key's coins appear without saving first.
+		function loadCoins( done ) {
+			var typedKey = $.trim( $( '#woocommerce_noholdpay_api_key' ).val() || '' );
+			var problem = '';
+			$addBtn.prop( 'disabled', true );
+			$.ajax( {
+				url: cfg.ajaxUrl,
+				type: 'post',
+				dataType: 'json',
+				data: {
+					action: 'noholdpay_coins',
+					nonce: cfg.nonce,
+					api_key: typedKey,
+					api_url: $( '#woocommerce_noholdpay_api_url' ).val(),
+				},
+				success: function ( res ) {
+					if ( res && res.status ) {
+						$( '.noholdpay-summary' ).text( res.status.summary );
+						// Built and escaped by the server.
+						$( '.noholdpay-issues' ).html( res.status.issues );
+					}
+					if ( res && res.tokens && res.tokens.length ) {
+						allTokens = res.tokens;
+						coinsLoaded = true;
+					} else if ( res && res.noCoins ) {
+						// The key worked; the account just has no wallet on it.
+						problem = res.noCoins;
+					} else {
+						problem = res && res.error ? res.error : L.coinsError;
+					}
+				},
+				error: function () {
+					problem = L.coinsError;
+				},
+				complete: function () {
+					$addBtn.prop( 'disabled', false );
+					if ( problem ) {
+						allTokens = [];
+						coinsLoaded = false;
+						coinsError = problem;
+					}
+					// Keep whatever is being edited, including which are open.
+					var open = [];
+					if ( rendered ) {
+						serialize( true );
+						groups = JSON.parse( $hidden.val() || '[]' );
+						$container.find( '.noholdpay-group.is-open' ).each( function () {
+							open.push( $( this ).attr( 'data-gid' ) );
+						} );
+					}
+					renderAll( open );
+					serialize( true );
+					if ( done ) {
+						done( problem, allTokens.length, typedKey !== '' );
+					}
+				},
+			} );
+		}
+
+		$( '#noholdpay-test' ).on( 'click', function () {
+			var $button = $( this ).prop( 'disabled', true );
+			var $result = $( '#noholdpay-test-result' ).removeClass( 'is-ok is-bad' ).text( L.testing );
+			loadCoins( function ( problem, count, unsaved ) {
+				$button.prop( 'disabled', false );
+				$result
+					.addClass( problem ? 'is-bad' : 'is-ok' )
+					.text( problem || ( unsaved ? L.testOkUnsaved : L.testOk ).replace( '%d', count ) );
+			} );
 		} );
+
+		$container.html( '<p class="noholdpay-loading">' + esc( L.loading ) + '</p>' );
+		loadCoins();
 	} );
 } )( jQuery );

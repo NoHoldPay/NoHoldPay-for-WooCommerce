@@ -35,8 +35,8 @@ if (!class_exists('NoHoldPay_Email_Awaiting_Payment')) :
 		public function __construct() {
 			$this->id             = 'noholdpay_awaiting_payment';
 			$this->customer_email = true;
-			$this->title          = __('Crypto payment waiting', 'noholdpay-non-custodial-crypto-payments');
-			$this->description    = __('Sent to the buyer when a crypto checkout opens, with a link they can use to come back and finish paying.', 'noholdpay-non-custodial-crypto-payments');
+			$this->title          = __('Crypto payment link', 'noholdpay-non-custodial-crypto-payments');
+			$this->description    = __('Sends buyers a link to finish paying.', 'noholdpay-non-custodial-crypto-payments');
 			$this->template_html  = 'emails/noholdpay-awaiting-payment.php';
 			$this->template_plain = 'emails/plain/noholdpay-awaiting-payment.php';
 			$this->template_base  = NOHOLDPAY_PLUGIN_DIR . 'templates/';
