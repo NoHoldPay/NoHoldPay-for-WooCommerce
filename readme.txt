@@ -4,7 +4,7 @@ Tags: cryptocurrency, bitcoin, ethereum, payments, woocommerce
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -106,6 +106,12 @@ This means the NoHoldPay API declined to create the payment. Buyers never see th
 
 == Changelog ==
 
+= 1.4.1 =
+* Fix: if the Refunded status in the settings was also used for expired or waiting orders, a payment for such an order did not mark it paid.
+* Fix: a late payment for an order that was already paid and shipped, or refunded, no longer changes its status.
+* Fix: stock is no longer reduced when a payment confirmation is refused.
+* The order note shows the missing amount when you accept a payment that was too low.
+
 = 1.4.0 =
 * New: offer a discount or charge a fee for paying with crypto. Set a percentage, a fixed amount, or both, based on the subtotal or the total. It is shown beside the payment method and as a line in the order total, in both the classic and the block checkout.
 * New: each coin group can follow the default discount or fee, set its own, or have none. Existing groups follow the default, which is none until you set one.
@@ -166,6 +172,9 @@ This means the NoHoldPay API declined to create the payment. Buyers never see th
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.4.1 =
+Fixes for late payments and for stores that changed the Refunded order status. Recommended for all users.
 
 = 1.3.1 =
 Compatibility update for WordPress 7.2 and WooCommerce 11.3.1.

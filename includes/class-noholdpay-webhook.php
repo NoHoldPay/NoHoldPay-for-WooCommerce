@@ -320,7 +320,15 @@ class NoHoldPay_Webhook {
 		// A settled order (paid or refunded) must never be silently demoted by a
 		// negative or stale event. Only confirmed -> refunded is a legal onward
 		// move; anything else is recorded as a note at the current status.
-		$settled = ($order->is_paid() || $current === $paid || $current === $refunded);
+		//
+		// The configured Refunded status alone does not prove a refund: a store may
+		// use one status for refunded and for expired or waiting orders, and a late
+		// payment for such an order must still mark it paid. The paid date tells the
+		// two apart. It also covers a paid order that has since moved on to a status
+		// WooCommerce does not count as paid, such as a custom "shipped" one.
+		$unpaid  = array('pending', 'on-hold', 'failed', 'cancelled', 'checkout-draft', $pending, $failed);
+		$settled = ($order->is_paid() || $current === $paid || $current === 'refunded'
+			|| ($order->get_date_paid() && ($current === $refunded || !in_array($current, $unpaid, true))));
 		if ($settled) {
 			$is_refund_onward = ($status === 'refunded' && $current !== $refunded);
 			if (!$is_refund_onward) {
@@ -349,8 +357,12 @@ class NoHoldPay_Webhook {
 		// second time, a store configured to use On hold has already reduced and
 		// this no-ops, and a cancellation restores it through the matching
 		// wc_maybe_increase_stock_levels guard.
+		//
+		// A confirmation counts only once it is verified. One that is refused below
+		// leaves the order cancelled, and nothing would give the stock back.
 		if (function_exists('wc_maybe_reduce_stock_levels')
-			&& in_array($status, array('payment_detected', 'confirming', 'underpaid', 'confirmed'), true)) {
+			&& (in_array($status, array('payment_detected', 'confirming', 'underpaid'), true)
+				|| ($status === 'confirmed' && $verdict === 'ok'))) {
 			wc_maybe_reduce_stock_levels($order_id);
 		}
 
@@ -548,7 +560,13 @@ class NoHoldPay_Webhook {
 		/* translators: 1: coin symbol (for example USDC), 2: chain id (for example ETH) */
 		if (!empty($data['coin_symbol']) && !empty($data['chain_id'])) { $parts[] = sprintf(__('%1$s on %2$s', 'noholdpay-non-custodial-crypto-payments'), $data['coin_symbol'], $data['chain_id']); }
 		if (!empty($data['display_amount_received'])) { $parts[] = __('Received:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $data['display_amount_received']; }
-		if (!empty($data['display_shortfall']))       { $parts[] = __('Shortfall:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $data['display_shortfall']; }
+		// A confirmed payment names its shortfall differently. Shown only when the
+		// merchant accepted it by hand, not for one inside the tolerance.
+		$shortfall = !empty($data['display_shortfall']) ? $data['display_shortfall'] : '';
+		if ($shortfall === '' && isset($data['confirmation_type']) && $data['confirmation_type'] === 'manual' && !empty($data['display_underpaid_amount'])) {
+			$shortfall = $data['display_underpaid_amount'];
+		}
+		if ($shortfall !== '')                        { $parts[] = __('Shortfall:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $shortfall; }
 		if (!empty($data['refund_tx_hash']))          { $parts[] = __('Refund tx:', 'noholdpay-non-custodial-crypto-payments') . ' ' . $data['refund_tx_hash']; }
 		return implode("\n", $parts);
 	}
