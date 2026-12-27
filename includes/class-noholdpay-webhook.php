@@ -326,9 +326,10 @@ class NoHoldPay_Webhook {
 		// payment for such an order must still mark it paid. The paid date tells the
 		// two apart. It also covers a paid order that has since moved on to a status
 		// WooCommerce does not count as paid, such as a custom "shipped" one.
-		$unpaid  = array('pending', 'on-hold', 'failed', 'cancelled', 'checkout-draft', $pending, $failed);
-		$settled = ($order->is_paid() || $current === $paid || $current === 'refunded'
-			|| ($order->get_date_paid() && ($current === $refunded || !in_array($current, $unpaid, true))));
+		$unpaid   = in_array($current, array('pending', 'on-hold', 'failed', 'cancelled', 'checkout-draft', $pending, $failed), true);
+		$was_paid = (bool) $order->get_date_paid();
+		$settled  = ($order->is_paid() || $current === $paid || $current === 'refunded'
+			|| ($current === $refunded ? ($was_paid || !$unpaid) : ($was_paid && !$unpaid)));
 		if ($settled) {
 			$is_refund_onward = ($status === 'refunded' && $current !== $refunded);
 			if (!$is_refund_onward) {
@@ -424,6 +425,12 @@ class NoHoldPay_Webhook {
 			$order->add_order_note(self::build_comment($status, $data));
 			if ($order->get_status() !== $paid) {
 				$order->update_status($paid, self::build_comment($status, $data));
+			}
+			// WooCommerce sets the paid date only for its own statuses. With custom
+			// ones it can stay empty, and the check above relies on it.
+			if (!$order->get_date_paid()) {
+				$order->set_date_paid(time());
+				$order->save();
 			}
 			NoHoldPay_API::log('info', 'Order ' . $order_id . ' marked paid from event ' . $event . '.');
 			return true;
